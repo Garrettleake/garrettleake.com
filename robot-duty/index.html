@@ -210,7 +210,8 @@ function chatAdminCard() {
   if (!list.length) h += '<p class="muted small">No messages yet.</p>';
   list.forEach(function (m) {
     h += '<div class="msg"><div class="who"><span>' + NAMES[m.by] + "</span><time>" + fmtWhen(m.t) + "</time></div><p>" + esc(m.text) + '</p><span class="rc">' +
-      EVERYONE.filter(function (u) { return u !== m.by; }).map(function (u) { return receipt(m, u); }).join("<br>") + "</span></div>";
+      EVERYONE.filter(function (u) { return u !== m.by; }).map(function (u) { return receipt(m, u); }).join("<br>") + "</span>" +
+      (who === "garrett" ? '<button class="linkbtn" data-act="adm" data-a="chatdel" data-id="' + esc(m.id) + '" style="align-self:flex-start;font-size:13px">Delete this message</button>' : "") + "</div>";
   });
   return h + "</div>";
 }
@@ -562,6 +563,28 @@ function swapCard() {
   if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' responded: "Yes, I can." He has today\'s turn, and you take his next one.</p>' + ok + "</div>";
   return '<div class="card"><p class="note warn">' + t + ' responded: "Sorry, I can\'t." Today is still your turn.' + (sw.from === "garrett" || sw.to === "garrett" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
 }
+function manageCard() {
+  var h = '<h2 class="sec">Manage Brandon and Shawn</h2><div class="card"><p class="small muted">Change anything on their side. They get a notification when it affects them.</p>';
+  function b(a, u, label) { return '<button class="btn ghost" data-act="adm" data-a="' + a + '" data-u="' + u + '">' + label + "</button>"; }
+  ["brandon", "shawn"].forEach(function (u) {
+    var p = state.people[u], d = p.duty || {}, st = (state.setup || {})[u] || {}, n = NAMES[u], x = "";
+    if (p.vacationUntil) x += '<p class="small muted">On vacation until ' + fmtDate(p.vacationUntil) + ".</p>" + b("back", u, "End " + n + "'s vacation");
+    else {
+      if (d.status === "done") x += b("undo", u, "Undo his Done");
+      else if (d.status === "pushed") x += b("unpush", u, "Put his turn back on today");
+      else if (d.due) x += b("tomorrow", u, "Move his turn to tomorrow");
+      else if (!p.cleared) x += b("giveduty", u, "Give " + n + " a robot turn today");
+      if (d.remindAt && d.status !== "done") x += b("clearremind", u, "Clear his " + fmtHM(d.remindAt) + " reminder");
+      if (d.missed || d.pushes) x += b("resetcount", u, "Reset his missed and moved count");
+      var t = new Date(); t.setDate(t.getDate() + 7);
+      x += '<label class="small muted" for="vd-' + u + '">Put ' + n + ' on vacation until</label><input id="vd-' + u + '" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '">' + b("vacation", u, "Start " + n + "'s vacation");
+    }
+    if (p.alert) x += (p.alert.readAt ? "" : b("read", u, "Mark his group chat alert as read")) + b("alertclear", u, "Remove his group chat alert");
+    if (st.access === "approved") x += b("dismissreq", u, "Remove his admin access");
+    h += '<div class="person"><div class="head"><span class="name">' + n + "</span></div>" + x + "</div>";
+  });
+  return h + "</div>";
+}
 function garrettNotices() {
   var h = "", sw = state.swap;
   if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
@@ -570,7 +593,7 @@ function garrettNotices() {
     h += '<div class="card">' + (sw.status === "no" ? '<p class="note bad">' + f + " asked to swap days and " + t + " can't, so neither of them can do the robots today.</p>"
       : sw.status === "yes" ? '<p class="note good">' + t + " is covering " + f + "'s robot turn today.</p>"
       : '<p class="note info">' + f + " asked " + t + " to swap days. Waiting for " + t + "'s answer.</p>") +
-      (sw.status === "pending" ? "" : '<button class="btn ghost" data-act="swapclear">Dismiss</button>') + "</div>";
+      '<button class="btn ghost" data-act="swapclear">' + (sw.status === "pending" ? "Cancel this swap request" : "Dismiss") + "</button></div>";
   }
   (state.problems || []).forEach(function (p, i) {
     h += '<div class="card"><p class="note warn">' + NAMES[p.u] + " reported a problem: " + esc(p.text) + '</p><p class="small muted">' + fmtWhen(p.at) + '</p><button class="btn ghost" data-act="problemdone" data-i="' + i + '">Mark as handled</button></div>';
@@ -656,6 +679,7 @@ function adminScreen() {
   });
   h += "</div>";
   var aStart = h.length;
+  if (!ro) h += manageCard();
   h += '<h2 class="sec">Send a group chat alert</h2><div class="card"><p class="small muted">Post in the group chat first, then send it here. They get a notification and tap I read it.</p>' +
     '<label class="small muted" for="msg">Your message</label><textarea id="msg" placeholder="Paste what you posted in the group chat"></textarea>' +
     '<div class="seg" role="group" aria-label="Send to">' + [["both", "Both"], ["brandon", "Brandon"], ["shawn", "Shawn"]].map(function (x) {
@@ -819,6 +843,14 @@ document.addEventListener("click", function (e) {
   if (a === "chatback") { chatView = false; render(); window.scrollTo(0, 0); return; }
   if (a === "chatack") return act({ action: "chatack", id: b.dataset.id }, "Acknowledged.");
   if (a === "chatsend") { var ct = (document.getElementById("chattext").value || "").trim(); if (!ct) return toast("Type a message first."); chatDraft = ct; return act({ action: "chatsend", text: ct }, "Sent to everyone."); }
+  if (a === "adm") {
+    var aa = b.dataset.a, au = b.dataset.u, req = { action: aa };
+    if (au) req.u = au;
+    if (aa === "chatdel") req.id = b.dataset.id;
+    if (aa === "vacation") { req.date = (document.getElementById("vd-" + au) || {}).value; if (!req.date) return toast("Pick the day he is back."); }
+    var done = { back: "Vacation ended.", vacation: "Vacation started.", undo: "Back on his list.", unpush: "Back on today.", tomorrow: "Moved to tomorrow.", giveduty: "Turn added for today.", clearremind: "Reminder cleared.", resetcount: "Count reset.", read: "Marked as read.", alertclear: "Alert removed.", dismissreq: "Admin access removed.", chatdel: "Message deleted." };
+    return act(req, done[aa] || "Done.");
+  }
   if (a === "clearday") return act({ action: "clearday", u: b.dataset.u }, NAMES[b.dataset.u] + "'s duties are cleared for today.");
   if (a === "unclear") return act({ action: "unclear", u: b.dataset.u }, NAMES[b.dataset.u] + "'s duties are back on.");
   if (a === "markdone") return act({ action: "done", u: b.dataset.u }, NAMES[b.dataset.u] + " marked as done.");
