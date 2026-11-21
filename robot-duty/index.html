@@ -116,7 +116,7 @@ textarea{min-height:92px;resize:vertical}
 .seg button{border-radius:10px;min-height:40px;font-weight:600;font-size:15px;color:var(--muted)}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.14)}
 .log{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:15px}
-.log li{display:grid;grid-template-columns:74px 1fr;gap:10px}
+.log li{display:grid;grid-template-columns:112px 1fr;gap:10px}
 .log time{color:var(--muted);font-variant-numeric:tabular-nums}
 .who-list{display:flex;flex-direction:column;gap:10px}
 .who-list .btn{justify-content:space-between;min-height:68px;font-size:20px;padding:12px 20px}
@@ -256,6 +256,7 @@ function demoState(sc) {
     { id: "d1", by: "garrett", text: "Trash goes out tonight. Please bring the bins back in tomorrow morning.", t: t0 - 26 * 36e5, seen: { brandon: t0 - 25 * 36e5 }, ack: { shawn: t0 - 24 * 36e5 } },
     { id: "d2", by: "shawn", text: "Downstairs robot needs a new filter soon.", t: t0 - 2 * 36e5, seen: {}, ack: { garrett: t0 - 36e5 } } ]; }
   s.chat = demoChat;
+  s.tomorrowOwner = OWNER[(new Date().getDay() + 1) % 7];
   s.people.garrett = blankPerson();
   if (OWNER[new Date().getDay()] === "garrett" && !demoSetup.gvac) s.people.garrett.duty = demoGduty || { due: true, status: "pending", missed: 0, pushes: 0, remindAt: null, doneAt: null };
   var me = who === "shawn" ? "shawn" : "brandon";
@@ -281,7 +282,7 @@ function pastTurns(u, st) {
 }
 function dueDuty() { return { due: true, status: "pending", missed: 0, pushes: 0, remindAt: null, doneAt: null }; }
 function applySwap(s) {
-  var sw = demoSetup.swap; if (!sw) return;
+  var sw = demoSetup.swap; if (!sw || sw.kind === "tomorrow" || !s.people[sw.to]) return;
   s.people[sw.from].duty = sw.status === "yes" ? blankPerson().duty : dueDuty();
   s.people[sw.to].duty = sw.status === "yes" ? dueDuty() : blankPerson().duty;
 }
@@ -313,8 +314,9 @@ function demoAct(a) {
     to.forEach(function (u) { demoSetup[u].lastNotifSentAt = Date.now(); s.people[u].alert = { message: a.message, sentAt: Date.now(), readAt: null }; });
     log("Group chat alert sent to " + to.map(function (u) { return NAMES[u]; }).join(" and ") + ".");
   }
-  if (a.action === "swapreq") { demoSetup.swap = { from: a.u, to: a.to || other(a.u), status: "pending", at: Date.now() }; log(n + " asked " + NAMES[a.to || other(a.u)] + " to swap days."); }
-  if (a.action === "swapyes") { demoSetup.swap.status = "yes"; log(n + " said yes to swapping days with " + NAMES[demoSetup.swap.from] + "."); }
+  if (a.action === "swapreq") { demoSetup.swap = { from: a.u, to: a.to || other(a.u), kind: a.kind || "today", status: "pending", at: Date.now(), declined: {}, later: {} }; log(n + " asked " + (a.to === "any" ? "anyone available" : NAMES[a.to || other(a.u)]) + " to swap days."); }
+  if (a.action === "swaplater") { demoSetup.swap.later[who] = Date.now() + 36e5; }
+  if (a.action === "swapyes") { demoSetup.swap.to = who; demoSetup.swap.take = "today"; demoSetup.swap.status = "yes"; log(n + " said yes to swapping days with " + NAMES[demoSetup.swap.from] + "."); }
   if (a.action === "swapno") { demoSetup.swap.status = "no"; log(n + " can't swap days with " + NAMES[demoSetup.swap.from] + ". Neither of them can do the robots today."); }
   if (a.action === "swapclear") { demoSetup.swap = null; }
   if (a.action === "problem") { demoSetup.problems = [{ u: a.u, text: a.text, at: Date.now() }].concat(demoSetup.problems || []); log(n + " reported a problem: " + a.text); }
@@ -357,6 +359,7 @@ function render() {
   else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : (state.setup && state.setup[who] && state.setup[who].checkDue ? checkScreen() : roommateScreen());
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
+  swapPopup();
 }
 function topBar(name) {
   var d = new Date();
@@ -529,7 +532,7 @@ function roommateScreen() {
       : '<button class="btn primary" data-act="read">I read it</button>';
     h += "</div>";
   }
-  return h + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
+  return h + swapTomorrowCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
 }
 function stuckCard() {
   if (!state.stuck || state.stuck.u !== who) return "";
@@ -541,27 +544,52 @@ function gvacNote() {
   return '<div class="card"><p class="note info">By the way, Garrett is on vacation until ' + fmtDate(state.gvac) + ". Completely optional, but if you could run the robots on his days (Saturday, Sunday and Monday), it would be a big help.</p>" +
     (mine ? '<button class="btn ghost" data-act="covered">I ran the robots today</button>' : "") + "</div>";
 }
+var swapPopSeen = null;
 function swapChoices() {
-  if (!state || state.swap) return [];
+  if (!state || (state.swap && state.swap.status === "pending")) return [];
   return ["brandon", "shawn", "garrett"].filter(function (u) {
     if (u === who) return false;
     return u === "garrett" ? !state.gvac : !(state.people[u] || {}).vacationUntil;
   });
 }
 function swapLink() { return swapChoices().length ? '<button class="linkbtn" data-act="sheet" data-sheet="swap" style="align-self:center;font-size:13px">Request to swap days with someone</button>' : ""; }
+function swapTomorrowCard() {
+  if (!state || state.tomorrowOwner !== who || !swapChoices().length) return "";
+  if (who === "garrett" ? state.gvac : (state.people[who] || {}).vacationUntil) return "";
+  return '<div class="card"><h3>Not here tomorrow?</h3><p class="small muted">Tomorrow is your robot day. If you will be away, ask someone to switch days with you.</p><button class="btn ghost" data-act="sheet" data-sheet="swapt">I won\'t be here tomorrow. Request to switch my day</button></div>';
+}
+function swapToName(sw) { return sw.to === "any" ? "anyone available" : NAMES[sw.to]; }
+function swapCanAnswer(sw) { return !!sw && sw.status === "pending" && who !== sw.from && (sw.to === who || sw.to === "any") && !((sw.declined || {})[who]); }
+function hasOpenTurn(u) { var d = ((state.people[u] || {}).duty) || {}; return d.due && d.status === "pending"; }
+function swapAskText(sw) {
+  var f = NAMES[sw.from];
+  if (sw.kind === "tomorrow") {
+    return hasOpenTurn(who) && !hasOpenTurn(sw.from)
+      ? f + " won't be here tomorrow, which is his robot day. He is asking to switch: he does today's robots for you, and you do tomorrow's."
+      : f + " won't be here tomorrow, which is his robot day. He is asking you to take tomorrow's turn, and he will take your next one.";
+  }
+  return f + " asked to swap robot days with you. He would like you to take today's turn, and he will take your next one.";
+}
 function swapCard() {
   var sw = state.swap; if (!sw) return "";
-  var f = NAMES[sw.from], t = NAMES[sw.to], ok = '<button class="linkbtn" data-act="swapclear" style="align-self:flex-start">OK, got it</button>';
-  if (who === sw.to) {
-    if (sw.status === "pending") return '<div class="card"><h3>Swap request</h3><p>' + f + " asked to swap robot days with you. He would like you to take today's turn, and he will take your next one. Either answer is totally fine.</p>" +
+  var f = NAMES[sw.from], t = swapToName(sw), tm = sw.kind === "tomorrow", ok = '<button class="linkbtn" data-act="swapclear" style="align-self:flex-start">OK, got it</button>';
+  if (swapCanAnswer(sw)) return '<div class="card"><h3>Swap request</h3><p>' + swapAskText(sw) + " Either answer is totally fine.</p>" +
       '<div class="row2"><button class="btn primary" data-act="swapyes">Yes, I can</button><button class="btn ghost" data-act="swapno">Sorry, I can\'t</button></div></div>';
-    if (sw.status === "yes") return '<div class="card"><p class="note good">You are covering ' + f + "'s robot turn today. Thank you!</p></div>";
-    return "";
+  if (who === sw.to && sw.status === "yes") {
+    if (!tm) return '<div class="card"><p class="note good">You are covering ' + f + "'s robot turn today. Thank you!</p></div>";
+    return '<div class="card"><p class="note good">' + (sw.take === "today" ? "You switched with " + f + ". He has today's robot turn, and you have tomorrow's." : "You are covering " + f + "'s robot turn tomorrow. He takes your next one on " + fmtDate(sw.take) + ".") + " Thank you!</p></div>";
   }
   if (who !== sw.from) return "";
-  if (sw.status === "pending") return '<div class="card"><p class="note info">You asked ' + t + " to swap days. Waiting for his answer.</p></div>";
-  if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' responded: "Yes, I can." He has today\'s turn, and you take his next one.</p>' + ok + "</div>";
-  return '<div class="card"><p class="note warn">' + t + ' responded: "Sorry, I can\'t." Today is still your turn.' + (sw.from === "garrett" || sw.to === "garrett" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
+  if (sw.status === "pending") return '<div class="card"><p class="note info">You asked ' + t + " to swap days. Waiting for an answer.</p>" + '<button class="linkbtn" data-act="swapclear" style="align-self:flex-start">Cancel my request</button></div>';
+  if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' said yes. ' + (!tm ? "He has today's turn, and you take his next one." : sw.take === "today" ? "You have today's robot turn, and he takes tomorrow's." : "He takes tomorrow's turn, and you take his next one on " + fmtDate(sw.take) + ".") + "</p>" + ok + "</div>";
+  return '<div class="card"><p class="note warn">' + (sw.to === "any" ? "Nobody can swap. " : t + ' responded: "Sorry, I can\'t." ') + (tm ? "Tomorrow" : "Today") + " is still your turn." + (tm || sw.from === "garrett" || sw.to === "garrett" || sw.to === "any" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
+}
+function swapPopup() {
+  var sw = state && state.swap;
+  if (!who || !setupDone || sheet || !swapCanAnswer(sw)) return;
+  if (who !== "garrett" && state.setup && state.setup[who] && state.setup[who].checkDue) return;
+  if ((sw.later || {})[who] > Date.now() || swapPopSeen === sw.at) return;
+  openSheet("swapask");
 }
 function manageCard() {
   var h = '<h2 class="sec">Manage Brandon and Shawn</h2><div class="card"><p class="small muted">Change anything on their side. They get a notification when it affects them.</p>';
@@ -589,7 +617,7 @@ function garrettNotices() {
   var h = "", sw = state.swap;
   if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   if (sw) {
-    var f = NAMES[sw.from], t = NAMES[sw.to];
+    var f = NAMES[sw.from], t = swapToName(sw);
     h += '<div class="card">' + (sw.status === "no" ? '<p class="note bad">' + f + " asked to swap days and " + t + " can't, so neither of them can do the robots today.</p>"
       : sw.status === "yes" ? '<p class="note good">' + t + " is covering " + f + "'s robot turn today.</p>"
       : '<p class="note info">' + f + " asked " + t + " to swap days. Waiting for " + t + "'s answer.</p>") +
@@ -650,7 +678,7 @@ function garrettHome() {
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>';
   h += "</div>";
   if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
-  return h + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
+  return h + swapTomorrowCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
   var h = topBar("Admin"), mine = OWNER[new Date().getDay()] === "garrett";
@@ -695,7 +723,7 @@ function adminScreen() {
   if (ro) h = h.slice(0, aStart);
   h += (ro ? "" : gvacCard()) + chatAdminCard() + setupCard() + historyCard();
   h += '<h2 class="sec">Activity log</h2><div class="card">' + (state.log.length ? '<ul class="log">' + state.log.slice(0, 20).map(function (l) {
-    return "<li><time>" + fmtTime(l.t) + "</time><span>" + esc(l.text) + "</span></li>"; }).join("") + "</ul>" : '<p class="muted small">Nothing yet today.</p>') + "</div>";
+    return "<li><time>" + fmtWhen(l.t) + "</time><span>" + esc(l.text) + "</span></li>"; }).join("") + "</ul>" : '<p class="muted small">Nothing yet.</p>') + "</div>";
   if (ro) h = h.replace(/<button[^>]*data-act="(nudge|markdone|clearday|unclear|test|resetuser|swapclear|problemdone|stuckclear)"[^>]*>[^<]*<\/button>/g, "").replace(/<div class="row2"><\/div>/g, "");
   return h + '<button class="btn line" data-act="adminback">Close admin panel</button>';
 }
@@ -728,9 +756,19 @@ function openSheet(kind) {
   if (kind === "nohelp") {
     h = '<h2>No notification?</h2><ul class="todo"><li>Open the iPhone Settings app, tap Notifications, tap Robot Duty, and turn on Allow Notifications</li><li>Turn off Do Not Disturb or any Focus mode</li><li>Make sure you opened Robot Duty from your Home Screen, not from Safari</li></ul><button class="btn primary" data-act="retest">Send it again</button>';
   }
-  if (kind === "swap") {
-    h = '<h2>Swap days with someone?</h2><p class="muted">Pick who to ask. He gets a notification asking if he can take today\'s robot turn. If he says yes, you take his next turn instead. If he can\'t, today stays your turn.</p>' +
-      swapChoices().map(function (u) { return '<button class="btn primary" data-act="swapreq" data-to="' + u + '">Ask ' + NAMES[u] + "</button>"; }).join("");
+  if (kind === "swap" || kind === "swapt") {
+    var tmw = kind === "swapt", ch = swapChoices(), k = tmw ? "tomorrow" : "today";
+    h = (tmw ? '<h2>Not here tomorrow?</h2><p class="muted">Pick who to ask. They get a notification and a pop-up the next time they open the app. If nobody can, tomorrow stays your turn.</p>'
+      : '<h2>Swap days with someone?</h2><p class="muted">Pick who to ask. They get a notification and a pop-up the next time they open the app. If he says yes, he takes today\'s turn and you take his next one. If nobody can, today stays your turn.</p>') +
+      ch.map(function (u) {
+        var note = !tmw ? "" : hasOpenTurn(u) && !hasOpenTurn(who) ? "You do today's robots, he does tomorrow's." : "He does tomorrow's robots, you take his next turn.";
+        return '<button class="btn primary" data-act="swapreq" data-kind="' + k + '" data-to="' + u + '">Ask ' + NAMES[u] + "</button>" + (note ? '<p class="small muted" style="margin-top:-6px">' + note + "</p>" : "");
+      }).join("") +
+      (ch.length > 1 ? '<button class="btn ghost" data-act="swapreq" data-kind="' + k + '" data-to="any">Ask anyone who is available</button><p class="small muted" style="margin-top:-6px">Both get asked. The first one to say yes takes it.</p>' : "");
+  }
+  if (kind === "swapask") {
+    h = "<h2>" + NAMES[state.swap.from] + ' asked to swap robot days</h2><p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
+      '<button class="btn primary" data-act="swapyes">Accept</button><button class="btn ghost" data-act="swapno">Decline</button><button class="btn ghost" data-act="swaplater">Remind me later</button>';
   }
   if (kind === "problem") {
     h = '<h2>Report a problem</h2><p class="muted">Garrett gets notified right away.</p><button class="btn ghost" data-act="problem" data-t="Robot is stuck">Robot is stuck</button><button class="btn ghost" data-act="problem" data-t="Robot is not working">Robot is not working</button><label class="small muted" for="ptext">Something else</label><textarea id="ptext" placeholder="Type what is wrong"></textarea><button class="btn primary" data-act="problem">Send</button>';
@@ -775,9 +813,9 @@ function openSheet(kind) {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + '<button class="btn ghost" data-act="close">Cancel</button></div></div>';
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" ? "" : '<button class="btn ghost" data-act="close">Cancel</button>') + "</div></div>";
 }
-function closeSheet() { sheet = null; document.getElementById("overlay").innerHTML = ""; }
+function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
 function toast(t) {
   var o = document.querySelector(".toast"); if (o) o.remove();
@@ -808,7 +846,8 @@ document.addEventListener("click", function (e) {
   if (a === "setpin") { var np = document.getElementById("npin").value.trim(); if (!/^\d{4,8}$/.test(np)) return toast("Use 4 to 8 digits."); closeSheet();
     if (DEMO) { state = demoAct({ action: "setpin", u: who, pin: np }); adminView = true; render(); window.scrollTo(0, 0); return toast("PIN saved."); }
     pin = np; adminView = true; return act({ action: "setpin", u: who, newPin: np }, "PIN saved."); }
-  if (a === "swapreq") return act({ action: "swapreq", u: who, to: b.dataset.to }, "Request sent to " + NAMES[b.dataset.to] + ".");
+  if (a === "swapreq") return act({ action: "swapreq", u: who, to: b.dataset.to, kind: b.dataset.kind || "today" }, "Request sent to " + (b.dataset.to === "any" ? "everyone available" : NAMES[b.dataset.to]) + ".");
+  if (a === "swaplater") return act({ action: "swaplater", u: who }, "Okay. I'll remind you in an hour.");
   if (a === "swapyes") return act({ action: "swapyes", u: who }, "Thanks! " + NAMES[state.swap.from] + " will be told.");
   if (a === "swapno") return act({ action: "swapno", u: who }, "No problem. " + NAMES[state.swap.from] + " will be told.");
   if (a === "swapclear") return act({ action: "swapclear" });
@@ -858,7 +897,7 @@ document.addEventListener("click", function (e) {
   if (a === "push") return enablePush();
 });
 document.addEventListener("input", function (e) { if (e.target && e.target.id === "chattext") chatDraft = e.target.value; });
-document.addEventListener("visibilitychange", function () { if (document.hidden) return; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
+document.addEventListener("visibilitychange", function () { if (document.hidden) return; swapPopSeen = null; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
 
 /* ---------- notifications (only runs once the app is connected) ---------- */
 function initPush() {
