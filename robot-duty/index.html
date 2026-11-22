@@ -103,6 +103,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .day{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0;border-radius:12px;font-size:13px;font-weight:600;color:var(--muted);border:1.5px solid transparent}
 .day .who{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;background:var(--bg);color:var(--ink)}
 .day.me .who{background:var(--accent);color:var(--accent-ink)}
+.day .whos{display:flex;justify-content:center;gap:2px;height:30px;align-items:center}
+.day .who{position:relative}
+.day.me .who:not(.mine){background:var(--bg);color:var(--ink)}
+.day .who.mine{background:var(--accent);color:var(--accent-ink)}
+.day .whos.two .who{width:21px;height:21px;font-size:11px}
+.mk{position:absolute;right:-5px;bottom:-5px;width:15px;height:15px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--surface)}
+.mk svg{width:9px;height:9px}
+.mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}
+.whos.two .mk{width:13px;height:13px;right:-4px;bottom:-5px}.whos.two .mk svg{width:8px;height:8px}
+.mk.inl{position:static;display:inline-flex;vertical-align:-3px;border:0}
 .day.today{border-color:var(--accent);color:var(--ink)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--muted)}
 .person{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
@@ -730,10 +740,25 @@ function adminScreen() {
 
 function weekCard() {
   var t = new Date().getDay(), h = '<div class="card"><h3>This week</h3><div class="week">';
-  [1, 2, 3, 4, 5, 6, 0].forEach(function (k) {
-    h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="who" title="' + NAMES[OWNER[k]] + '">' + NAMES[OWNER[k]][0] + "</span></div>";
+  var wk = state && state.week, marks = (wk && wk.marks) || {}, any = false;
+  var CHK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var CRS = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+  [1, 2, 3, 4, 5, 6, 0].forEach(function (k, i) {
+    var own = OWNER[k], list = [], ms = [];
+    if (wk) { var p = wk.start.split("-"), dt = new Date(+p[0], +p[1] - 1, +p[2] + i); ms = marks[isoDate(dt)] || []; }
+    ms.forEach(function (x) { if (x.s === "done") list.push({ u: x.u, r: "ok" }); });
+    var om = ms.filter(function (x) { return x.u === own && (x.s === "missed" || x.s === "pushed"); })[0];
+    if (om && !list.some(function (x) { return x.u === own; })) list.unshift({ u: own, r: "bad" });
+    if (!list.length) list.push({ u: own, r: "" });
+    list = list.slice(0, 2);
+    h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="whos' + (list.length > 1 ? " two" : "") + '">' +
+      list.map(function (x) {
+        if (x.r) any = true;
+        var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : "");
+        return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : "") + "</span>";
+      }).join("") + "</span></div>";
   });
-  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span></div></div>';
+  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + "</div></div>";
 }
 function pushCard() {
   var h = '<div class="card"><h3>Notifications</h3>';
