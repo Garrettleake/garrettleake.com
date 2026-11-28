@@ -99,7 +99,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .linkbtn{color:var(--accent);font-weight:600;font-size:15px;padding:6px 2px;text-decoration:underline;text-underline-offset:3px}
 .done-mark{width:64px;height:64px;border-radius:50%;background:var(--good-soft);color:var(--good);display:flex;align-items:center;justify-content:center}
 .quote{border-left:4px solid var(--accent);padding:4px 0 4px 14px;font-size:18px;font-weight:500}
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .day{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0;border-radius:12px;font-size:13px;font-weight:600;color:var(--muted);border:1.5px solid transparent}
 .day .who{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;background:var(--bg);color:var(--ink)}
 .day.me .who{background:var(--accent);color:var(--accent-ink)}
@@ -112,6 +112,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .mk svg{width:9px;height:9px}
 .mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}
 .whos.two .mk{width:13px;height:13px;right:-4px;bottom:-5px}.whos.two .mk svg{width:8px;height:8px}
+.day .whos.three{gap:1px}.day .whos.three .who{width:15px;height:15px;font-size:9px}
+.whos.three .mk{width:10px;height:10px;right:-3px;bottom:-5px;border-width:1px}.whos.three .mk svg{width:6px;height:6px}
 .mk.inl{position:static;display:inline-flex;vertical-align:-3px;border:0}
 .day.today{border-color:var(--accent);color:var(--ink)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--muted)}
@@ -519,7 +521,7 @@ function roommateScreen() {
   } else if (d.status === "pushed") {
     h += '<span class="pill warn">Push ' + d.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
   } else if (d.due) {
-    h += d.missed === 2 ? '<span class="pill bad">Missed 2 days in a row</span><h2>Please get the robots done today</h2>'
+    h += d.missed >= 2 ? '<span class="pill bad">Missed ' + d.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
       : d.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
       : '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
     h += '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li></ul>';
@@ -623,6 +625,14 @@ function manageCard() {
   });
   return h + "</div>";
 }
+function missedNotices() {
+  var ns = (state && state.notices) || []; if (who !== "garrett" || !ns.length) return "";
+  var h = '<div class="card"><h3>Missed turns</h3>';
+  ns.forEach(function (x) {
+    h += '<p class="note bad">' + esc(x.text) + ' <span class="small">(' + fmtWhen(x.at) + ')</span></p><button class="linkbtn" data-act="noticeclear" data-id="' + esc(x.id) + '" style="align-self:flex-start">Clear this</button>';
+  });
+  return h + (ns.length > 1 ? '<button class="btn ghost" data-act="noticeclear" data-id="all">Clear all</button>' : "") + "</div>";
+}
 function garrettNotices() {
   var h = "", sw = state.swap;
   if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
@@ -666,13 +676,13 @@ function garrettHome() {
   var t = OWNER[new Date().getDay()], h = topBar("Garrett");
   var gd = (state.people.garrett || {}).duty || {};
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.due;
-  h += swapCard();
+  h += missedNotices() + swapCard();
   h += '<div class="card focus">';
   if (state.gvac) h += '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
   else if (gd.status === "done") h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(gd.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
   else if (gd.status === "pushed") h += '<span class="pill warn">Push ' + gd.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
   else if (gd.due || t === "garrett") {
-    h += gd.missed === 2 ? '<span class="pill bad">Missed 2 days in a row</span><h2>Please get the robots done today</h2>'
+    h += gd.missed >= 2 ? '<span class="pill bad">Missed ' + gd.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
       : gd.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
       : '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
     h += '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li></ul>';
@@ -747,11 +757,13 @@ function weekCard() {
     var own = OWNER[k], list = [], ms = [];
     if (wk) { var p = wk.start.split("-"), dt = new Date(+p[0], +p[1] - 1, +p[2] + i); ms = marks[isoDate(dt)] || []; }
     ms.forEach(function (x) { if (x.s === "done") list.push({ u: x.u, r: "ok" }); });
-    var om = ms.filter(function (x) { return x.u === own && (x.s === "missed" || x.s === "pushed"); })[0];
-    if (om && !list.some(function (x) { return x.u === own; })) list.unshift({ u: own, r: "bad" });
+    ms.forEach(function (x) {
+      if ((x.s === "missed" || x.s === "pushed") && !list.some(function (y) { return y.u === x.u; })) list.push({ u: x.u, r: "bad" });
+    });
     if (!list.length) list.push({ u: own, r: "" });
-    list = list.slice(0, 2);
-    h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="whos' + (list.length > 1 ? " two" : "") + '">' +
+    list.sort(function (a, b) { return (a.u === own ? 0 : 1) - (b.u === own ? 0 : 1); });
+    list = list.slice(0, 3);
+    h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="whos' + (list.length > 2 ? " two three" : list.length > 1 ? " two" : "") + '">' +
       list.map(function (x) {
         if (x.r) any = true;
         var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : "");
@@ -872,6 +884,7 @@ document.addEventListener("click", function (e) {
     if (DEMO) { state = demoAct({ action: "setpin", u: who, pin: np }); adminView = true; render(); window.scrollTo(0, 0); return toast("PIN saved."); }
     pin = np; adminView = true; return act({ action: "setpin", u: who, newPin: np }, "PIN saved."); }
   if (a === "swapreq") return act({ action: "swapreq", u: who, to: b.dataset.to, kind: b.dataset.kind || "today" }, "Request sent to " + (b.dataset.to === "any" ? "everyone available" : NAMES[b.dataset.to]) + ".");
+  if (a === "noticeclear") return act({ action: "noticeclear", id: b.dataset.id }, "Cleared.");
   if (a === "swaplater") return act({ action: "swaplater", u: who }, "Okay. I'll remind you in an hour.");
   if (a === "swapyes") return act({ action: "swapyes", u: who }, "Thanks! " + NAMES[state.swap.from] + " will be told.");
   if (a === "swapno") return act({ action: "swapno", u: who }, "No problem. " + NAMES[state.swap.from] + " will be told.");
