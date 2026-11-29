@@ -630,7 +630,7 @@ function manageCard() {
   return h + "</div>";
 }
 function forgotCard() {
-  var c = (state && state.claim) || []; if (!c.length) return "";
+  if (!state || !state.claim) return "";
   return '<div class="card"><h3>Forgot to tap Done?</h3><p class="small muted">If you did the robots on a past day and forgot to mark it, you can fix it here.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">I did it, I forgot to tap Done</button></div>';
 }
 function missedNotices() {
@@ -814,6 +814,7 @@ function openSheet(kind) {
   if (kind === "didit") {
     h = '<h2>Which day did you do the robots?</h2><p class="muted">Pick the day you cleaned and filled both robots. It gets a green check, and any reminders for that turn stop.' + (who === "garrett" ? "" : " Garrett is told.") + "</p>" +
       ((state.claim || []).slice().reverse().map(function (dt) { return '<button class="btn primary" data-act="didit" data-date="' + dt + '">' + fmtDate(dt) + "</button>"; }).join(""));
+    if (!(state.claim || []).length) h = '<h2>Nothing to fix</h2><p class="muted">You have no missed days in the last 7 days. If you miss tapping Done on one of your days, it will show up here so you can mark it.</p>';
   }
   if (kind === "swapask") {
     h = "<h2>" + NAMES[state.swap.from] + ' asked to swap robot days</h2><p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
