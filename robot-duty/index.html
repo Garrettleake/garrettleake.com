@@ -544,7 +544,7 @@ function roommateScreen() {
       : '<button class="btn primary" data-act="read">I read it</button>';
     h += "</div>";
   }
-  return h + swapTomorrowCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
+  return h + forgotCard() + swapTomorrowCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
 }
 function stuckCard() {
   if (!state.stuck || state.stuck.u !== who) return "";
@@ -619,11 +619,19 @@ function manageCard() {
       var t = new Date(); t.setDate(t.getDate() + 7);
       x += '<label class="small muted" for="vd-' + u + '">Put ' + n + ' on vacation until</label><input id="vd-' + u + '" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '">' + b("vacation", u, "Start " + n + "'s vacation");
     }
+    var wk7 = new Date(); wk7.setDate(wk7.getDate() - 7); var min7 = isoDate(wk7), td = isoDate(new Date());
+    (state.claim ? (state.history || {})[u] || [] : []).filter(function (e) { return (e.s === "missed" || e.s === "pushed") && e.d >= min7 && e.d < td; }).forEach(function (e) {
+      x += '<button class="btn ghost" data-act="didit" data-u="' + u + '" data-date="' + e.d + '">Mark ' + fmtDate(e.d) + " as done</button>";
+    });
     if (p.alert) x += (p.alert.readAt ? "" : b("read", u, "Mark his group chat alert as read")) + b("alertclear", u, "Remove his group chat alert");
     if (st.access === "approved") x += b("dismissreq", u, "Remove his admin access");
     h += '<div class="person"><div class="head"><span class="name">' + n + "</span></div>" + x + "</div>";
   });
   return h + "</div>";
+}
+function forgotCard() {
+  var c = (state && state.claim) || []; if (!c.length) return "";
+  return '<div class="card"><h3>Forgot to tap Done?</h3><p class="small muted">If you did the robots on a past day and forgot to mark it, you can fix it here.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">I did it, I forgot to tap Done</button></div>';
 }
 function missedNotices() {
   var ns = (state && state.notices) || []; if (who !== "garrett" || !ns.length) return "";
@@ -698,7 +706,7 @@ function garrettHome() {
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>';
   h += "</div>";
   if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
-  return h + swapTomorrowCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
+  return h + forgotCard() + swapTomorrowCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
   var h = topBar("Admin"), mine = OWNER[new Date().getDay()] === "garrett";
@@ -803,6 +811,10 @@ function openSheet(kind) {
       }).join("") +
       (ch.length > 1 ? '<button class="btn ghost" data-act="swapreq" data-kind="' + k + '" data-to="any">Ask anyone who is available</button><p class="small muted" style="margin-top:-6px">Both get asked. The first one to say yes takes it.</p>' : "");
   }
+  if (kind === "didit") {
+    h = '<h2>Which day did you do the robots?</h2><p class="muted">Pick the day you cleaned and filled both robots. It gets a green check, and any reminders for that turn stop.' + (who === "garrett" ? "" : " Garrett is told.") + "</p>" +
+      ((state.claim || []).slice().reverse().map(function (dt) { return '<button class="btn primary" data-act="didit" data-date="' + dt + '">' + fmtDate(dt) + "</button>"; }).join(""));
+  }
   if (kind === "swapask") {
     h = "<h2>" + NAMES[state.swap.from] + ' asked to swap robot days</h2><p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
       '<button class="btn primary" data-act="swapyes">Accept</button><button class="btn ghost" data-act="swapno">Decline</button><button class="btn ghost" data-act="swaplater">Remind me later</button>';
@@ -884,6 +896,7 @@ document.addEventListener("click", function (e) {
     if (DEMO) { state = demoAct({ action: "setpin", u: who, pin: np }); adminView = true; render(); window.scrollTo(0, 0); return toast("PIN saved."); }
     pin = np; adminView = true; return act({ action: "setpin", u: who, newPin: np }, "PIN saved."); }
   if (a === "swapreq") return act({ action: "swapreq", u: who, to: b.dataset.to, kind: b.dataset.kind || "today" }, "Request sent to " + (b.dataset.to === "any" ? "everyone available" : NAMES[b.dataset.to]) + ".");
+  if (a === "didit") return act({ action: "didit", u: b.dataset.u || who, date: b.dataset.date }, "Marked as done.");
   if (a === "noticeclear") return act({ action: "noticeclear", id: b.dataset.id }, "Cleared.");
   if (a === "swaplater") return act({ action: "swaplater", u: who }, "Okay. I'll remind you in an hour.");
   if (a === "swapyes") return act({ action: "swapyes", u: who }, "Thanks! " + NAMES[state.swap.from] + " will be told.");
