@@ -110,7 +110,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .day .whos.two .who{width:21px;height:21px;font-size:11px}
 .mk{position:absolute;right:-5px;bottom:-5px;width:15px;height:15px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--surface)}
 .mk svg{width:9px;height:9px}
-.mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}
+.mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}.mk.push{background:#F2B705}
 .whos.two .mk{width:13px;height:13px;right:-4px;bottom:-5px}.whos.two .mk svg{width:8px;height:8px}
 .day .whos.three{gap:1px}.day .whos.three .who{width:15px;height:15px;font-size:9px}
 .whos.three .mk{width:10px;height:10px;right:-3px;bottom:-5px;border-width:1px}.whos.three .mk svg{width:6px;height:6px}
@@ -761,24 +761,26 @@ function weekCard() {
   var wk = state && state.week, marks = (wk && wk.marks) || {}, any = false;
   var CHK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var CRS = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+  var ARW = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7M6.5 3l3 3-3 3" fill="none" stroke="#2B2100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', anyPush = false;
   [1, 2, 3, 4, 5, 6, 0].forEach(function (k, i) {
     var own = OWNER[k], list = [], ms = [];
     if (wk) { var p = wk.start.split("-"), dt = new Date(+p[0], +p[1] - 1, +p[2] + i); ms = marks[isoDate(dt)] || []; }
+    if (wk && k === t && state.people) ms = ms.concat(["brandon", "shawn", "garrett"].filter(function (u) { var d = state.people[u] && state.people[u].duty; return d && d.status === "pushed" && d.date === state.today; }).map(function (u) { return { u: u, s: "pushed" }; }));
     ms.forEach(function (x) { if (x.s === "done") list.push({ u: x.u, r: "ok" }); });
     ms.forEach(function (x) {
-      if ((x.s === "missed" || x.s === "pushed") && !list.some(function (y) { return y.u === x.u; })) list.push({ u: x.u, r: "bad" });
+      if ((x.s === "missed" || x.s === "pushed") && !list.some(function (y) { return y.u === x.u; })) list.push({ u: x.u, r: x.s === "pushed" ? "push" : "bad" });
     });
     if (!list.length) list.push({ u: own, r: "" });
     list.sort(function (a, b) { return (a.u === own ? 0 : 1) - (b.u === own ? 0 : 1); });
     list = list.slice(0, 3);
     h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="whos' + (list.length > 2 ? " two three" : list.length > 1 ? " two" : "") + '">' +
       list.map(function (x) {
-        if (x.r) any = true;
-        var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : "");
-        return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : "") + "</span>";
+        if (x.r) any = true; if (x.r === "push") anyPush = true;
+        var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : x.r === "push" ? ", moved to the next day" : "");
+        return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : x.r === "push" ? '<i class="mk push">' + ARW + "</i>" : "") + "</span>";
       }).join("") + "</span></div>";
   });
-  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + "</div></div>";
+  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + (anyPush ? '<span><i class="mk push inl">' + ARW + "</i> Moved</span>" : "") + "</div></div>";
 }
 function pushCard() {
   var h = '<div class="card"><h3>Notifications</h3>';
