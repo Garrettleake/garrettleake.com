@@ -161,6 +161,10 @@ textarea{min-height:92px;resize:vertical}
 .hist .done{background:var(--good-soft);color:var(--good)}
 .hist .pushed{background:var(--warn-soft);color:var(--warn)}
 .hist .missed{background:var(--bad-soft);color:var(--bad)}
+.hist .away,.hist .cleared{background:var(--line);color:var(--muted)}
+.fixrow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left}
+.fixrow small{font-weight:600;color:var(--muted)}
+.fixopts{display:flex;flex-direction:column;gap:8px;padding:2px 0 8px 12px;border-left:3px solid var(--line);margin-left:6px}
 .banner .app{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
 @media (prefers-reduced-motion: reduce){.btn{transition:none}}
 </style>
@@ -182,7 +186,13 @@ var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oc
 
 var who = store("who") || null;
 var pin = store("pin") || "";
-var state = null, sheet = null, busy = false, loadError = "";
+var state = null, sheet = null, busy = false, loadError = "", fixUser = null, fixOpen = null;
+var FIXLAB = { done: "Done", pushed: "Moved to the next day", away: "Not home", missed: "Missed" };
+function fixList(u) {
+  if (u === who) return (state.fix || []).slice();
+  var a = new Date(); a.setDate(a.getDate() - 7); var min7 = isoDate(a), td = state.today || isoDate(new Date());
+  return ((state.history || {})[u] || []).filter(function (e) { return FIXLAB[e.s] && e.d >= min7 && e.d < td; });
+}
 var scenario = "turn", alertTo = "both";
 var push = { ready: false, on: false };
 var adminView = false;
@@ -352,13 +362,13 @@ function load() {
     .then(function (s) { if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); })
     .catch(function (e) { loadError = "Couldn't load. Check your connection and pull down to try again."; if (/pin/i.test(e.message)) { pin = ""; store("pin", null); loadError = "That PIN didn't work."; if (adminView) { adminView = false; toast(loadError); } } render(); });
 }
-function act(a, msg) {
+function act(a, msg, reopen) {
   if (busy) return; a.by = who; a.pin = pin;
-  if (DEMO) { state = demoAct(a); closeSheet(); render(); if (msg) toast(msg); return; }
+  if (DEMO) { state = demoAct(a); closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); return; }
   busy = true;
   fetch(CONFIG.apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(a) })
     .then(function (r) { return r.json(); })
-    .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (msg) toast(msg); })
+    .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); })
     .catch(function (e) { busy = false; toast(e && e.message === "limit" ? "You've already used your 2 away days." : "That didn't go through. Try again."); });
 }
 function awayCard(d) {
@@ -445,16 +455,16 @@ function checkScreen() {
     '<button class="btn primary big" data-act="checktest">Send my test notification</button><button class="linkbtn" data-act="sheet" data-sheet="nohelp" style="align-self:flex-start">It never showed up</button></div>';
 }
 function historyCard() {
-  var mark = { done: "✓", pushed: "›", missed: "✕", cleared: "–" }, hist = state.history || {};
+  var mark = { done: "✓", pushed: "›", missed: "✕", cleared: "–", away: "⌂" }, hist = state.history || {};
   var h = '<h2 class="sec">Last 4 weeks</h2><div class="card"><p class="small muted">Each square is one robot turn, with its day underneath. Oldest first.' + (DEMO ? " Example data." : "") + "</p>";
   ["brandon", "shawn", "garrett"].filter(function (u) { return u !== "garrett" || (hist.garrett || []).length; }).forEach(function (u) {
-    var t = hist[u] || [], n = { done: 0, pushed: 0, missed: 0 };
+    var t = (hist[u] || []).filter(function (x) { return mark[x.s]; }), n = { done: 0, pushed: 0, missed: 0 };
     t.forEach(function (x) { n[x.s]++; });
     h += '<div class="person"><div class="head"><span class="name">' + NAMES[u] + '</span><span class="small muted">' + n.done + " done, " + n.pushed + " pushed, " + n.missed + ' missed</span></div><div class="hist">' +
       (t.length ? t.map(function (x) { var q = x.d.split("-"), dt = new Date(+q[0], +q[1] - 1, +q[2]);
         return '<span class="hcell"><i class="' + x.s + '" title="' + x.s + '">' + mark[x.s] + '</i><small class="dow">' + DAYS[dt.getDay()] + "</small><small>" + (dt.getMonth() + 1) + "/" + dt.getDate() + "</small></span>"; }).join("") : '<span class="small muted">No turns yet.</span>') + "</div></div>";
   });
-  return h + '<div class="legend"><span>✓ Done</span><span>› Pushed to the next day</span><span>✕ Missed</span><span>– Cleared by Garrett</span></div></div>';
+  return h + '<div class="legend"><span>✓ Done</span><span>› Pushed to the next day</span><span>✕ Missed</span><span>⌂ Not home</span><span>– Cleared by Garrett</span></div></div>';
 }
 function setupCard() {
   var h = '<h2 class="sec">Phones and notifications</h2><div class="card"><p class="small muted">What each phone has done: installed the app, tapped notifications, opened the app.</p>';
@@ -527,7 +537,7 @@ function roommateScreen() {
   } else if (d.status === "done") {
     h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(d.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
   } else if (d.status === "pushed") {
-    h += '<span class="pill warn">Push ' + d.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
+    h += '<span class="pill warn">Push ' + d.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.' + (state.swap && state.swap.away && state.swap.from === who && state.swap.status === "pending" ? " The others were asked if they can do it today instead." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">Changed my mind. Put my turn back on today</button>';
   } else if (d.status === "away") {
     h += awayCard(d);
   } else if (d.due) {
@@ -590,7 +600,9 @@ function swapAskText(sw) {
       ? f + " won't be here tomorrow, which is his robot day. He is asking to switch: he does today's robots for you, and you do tomorrow's."
       : f + " won't be here tomorrow, which is his robot day. He is asking you to take tomorrow's turn, and he will take your next one.";
   }
-  if (sw.away) return f + " isn't home today. Can you take today's robot turn? He will take your next one.";
+  var nt = nextTurn(who), mine = nt ? (nt === "tomorrow" ? " tomorrow" : " on " + nt) : "";
+  if (sw.why === "push") return f + " wasn't able to do the robots today and has asked to swap days with you. If you accept, you do today's robots and he takes your next turn" + mine + ", so that day is cleared for you. It is optional.";
+  if (sw.away) return f + " isn't home today. Can you take today's robot turn? If you accept, he takes your next turn" + mine + ", so that day is cleared for you.";
   return f + " asked to swap robot days with you. He would like you to take today's turn, and he will take your next one.";
 }
 function swapCard() {
@@ -634,10 +646,7 @@ function manageCard() {
       var t = new Date(); t.setDate(t.getDate() + 7);
       x += '<label class="small muted" for="vd-' + u + '">Put ' + n + ' on vacation until</label><input id="vd-' + u + '" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '">' + b("vacation", u, "Start " + n + "'s vacation");
     }
-    var wk7 = new Date(); wk7.setDate(wk7.getDate() - 7); var min7 = isoDate(wk7), td = isoDate(new Date());
-    (state.claim ? (state.history || {})[u] || [] : []).filter(function (e) { return (e.s === "missed" || e.s === "pushed") && e.d >= min7 && e.d < td; }).forEach(function (e) {
-      x += '<button class="btn ghost" data-act="didit" data-u="' + u + '" data-date="' + e.d + '">Mark ' + fmtDate(e.d) + " as done</button>";
-    });
+    if (fixList(u).length) x += '<button class="btn ghost" data-act="sheet" data-sheet="didit" data-u="' + u + '">Fix a past day for ' + n + "</button>";
     if (p.alert) x += (p.alert.readAt ? "" : b("read", u, "Mark his group chat alert as read")) + b("alertclear", u, "Remove his group chat alert");
     if (st.access === "approved") x += b("dismissreq", u, "Remove his admin access");
     h += '<div class="person"><div class="head"><span class="name">' + n + "</span></div>" + x + "</div>";
@@ -645,8 +654,8 @@ function manageCard() {
   return h + "</div>";
 }
 function forgotCard() {
-  if (!state || !state.claim) return "";
-  return '<div class="card"><h3>Fix a past day</h3><p class="small muted">Did the robots and forgot to tap Done, or weren\'t home that day? You can fix a missed day here.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">Fix a missed day</button></div>';
+  if (!state || !(state.fix || state.claim)) return "";
+  return '<div class="card"><h3>Fix a past day</h3><p class="small muted">Did the robots and forgot to tap Done, weren\'t home, or tapped the wrong thing? You can change any of your turn days from the last 7 days.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">Fix a past day</button></div>';
 }
 function missedNotices() {
   var ns = (state && state.notices) || []; if (who !== "garrett" || !ns.length) return "";
@@ -704,7 +713,7 @@ function garrettHome() {
   h += '<div class="card focus">';
   if (state.gvac) h += '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
   else if (gd.status === "done") h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(gd.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
-  else if (gd.status === "pushed") h += '<span class="pill warn">Push ' + gd.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
+  else if (gd.status === "pushed") h += '<span class="pill warn">Push ' + gd.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.' + (state.swap && state.swap.away && state.swap.from === who && state.swap.status === "pending" ? " The others were asked if they can do it today instead." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">Changed my mind. Put my turn back on today</button>';
   else if (gd.status === "away") h += awayCard(gd);
   else if (gd.due || t === "garrett") {
     h += gd.missed >= 2 ? '<span class="pill bad">Missed ' + gd.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
@@ -832,12 +841,19 @@ function openSheet(kind) {
       (ch.length > 1 ? '<button class="btn ghost" data-act="swapreq" data-kind="' + k + '" data-to="any">Ask anyone who is available</button><p class="small muted" style="margin-top:-6px">Both get asked. The first one to say yes takes it.</p>' : "");
   }
   if (kind === "didit") {
-    h = '<h2>Fix a missed day</h2><p class="muted">Tap I did it if you cleaned and filled both robots that day. It gets a green check and reminders for that turn stop. Tap I wasn\'t home to change the red X to a grey away mark. The turn still needs doing.' + (who === "garrett" ? "" : " Garrett is told either way.") + "</p>" +
-      ((state.claim || []).slice().reverse().map(function (dt) { return '<p style="margin:6px 0 -4px"><b>' + fmtDate(dt) + '</b></p><div class="row2"><button class="btn primary" data-act="didit" data-date="' + dt + '">I did it</button><button class="btn ghost" data-act="wasaway" data-date="' + dt + '">I wasn\'t home</button></div>'; }).join(""));
-    if (!(state.claim || []).length) h = '<h2>Nothing to fix</h2><p class="muted">You have no missed days in the last 7 days. If you miss tapping Done on one of your days, it will show up here so you can mark it.</p>';
+    var fu = fixUser || who, fl = fixList(fu).sort(function (x, y) { return x.d < y.d ? 1 : -1; }), mine = fu === who;
+    h = "<h2>Fix a past day" + (mine ? "" : " for " + NAMES[fu]) + '</h2><p class="muted">' + (mine ? "These are your turn days from the last 7 days. Tap a day to change what it counts as. You can change it back any time." + (who === "garrett" ? "" : " Garrett is told about each change.") : NAMES[fu] + "'s turn days from the last 7 days. He is told about each change.") + "</p>";
+    if (!fl.length) h += '<p class="note info">No turn days in the last 7 days.</p>';
+    fl.forEach(function (e) {
+      var op = fixOpen === e.d;
+      h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + e.d + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + FIXLAB[e.s] + (op ? " \u25B4" : " \u25BE") + "</small></button>";
+      if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">Change ' + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s; }).map(function (k) {
+        var lab = mine ? { done: "I did it", pushed: "I moved it to the next day", away: "I wasn\'t home", missed: "I missed it" }[k] : FIXLAB[k];
+        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
+    });
   }
   if (kind === "swapask") {
-    h = "<h2>" + NAMES[state.swap.from] + (state.swap.away ? " isn\'t home today</h2>" : " asked to swap robot days</h2>") + '<p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
+    h = "<h2>" + NAMES[state.swap.from] + (state.swap.why === "push" ? " can\'t do the robots today</h2>" : state.swap.away ? " isn\'t home today</h2>" : " asked to swap robot days</h2>") + '<p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
       '<button class="btn primary" data-act="swapyes">Accept</button><button class="btn ghost" data-act="swapno">Decline</button><button class="btn ghost" data-act="swaplater">Remind me later</button>';
   }
   if (kind === "problem") {
@@ -880,13 +896,13 @@ function openSheet(kind) {
     h = "<h2>Not home today?</h2><p class=\"muted\">Reminders stop for today and today does not count as missed. " + (who === "garrett" ? "Brandon and Shawn" : NAMES[other(who)] + " and Garrett") + " get asked if they can cover. If someone does, you take his next turn. If nobody can, your turn moves to tomorrow. This is away day " + ((d.awayRun || 0) + 1) + ' of 2.</p><button class="btn primary" data-act="away">Yes, I\'m not home today</button>';
   }
   if (kind === "tomorrow") {
-    h = "<h2>Move your turn to tomorrow?</h2><p class=\"muted\">Reminders stop for today and start again tomorrow. You can do this 2 days in a row. This is push " + (d.pushes + 1) + ' of 2.</p><button class="btn primary" data-act="tomorrow">Yes, move it to tomorrow</button>';
+    h = "<h2>Move your turn to tomorrow?</h2><p class=\"muted\">Reminders stop for today and start again tomorrow. " + (who === "garrett" ? "Brandon and Shawn" : NAMES[other(who)] + " and Garrett") + " will be asked if they can do it today instead. It is optional for them. If one says yes, you take his next turn. You can move a turn 2 days in a row. This is push " + (d.pushes + 1) + ' of 2.</p><button class="btn primary" data-act="tomorrow">Yes, move it to tomorrow</button>';
   }
   if (kind === "vacation") {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" ? "" : '<button class="btn ghost" data-act="close">Cancel</button>') + "</div></div>";
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
 function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
@@ -942,7 +958,9 @@ document.addEventListener("click", function (e) {
   if (a === "switch") { adminView = false; who = null; pin = ""; state = null; store("who", null); store("pin", null); render(); return; }
   if (a === "pin") { pin = document.getElementById("pin").value.trim(); if (pin) { store("pin", pin); loadError = ""; render(); load(); } return; }
   if (a === "scenario") { scenario = b.dataset.sc; load(); window.scrollTo(0, 0); return; }
-  if (a === "sheet") { openSheet(b.dataset.sheet); return; }
+  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } openSheet(b.dataset.sheet); return; }
+  if (a === "fixopen") { fixOpen = fixOpen === b.dataset.date ? null : b.dataset.date; openSheet("didit"); return; }
+  if (a === "setday") return act({ action: "setday", u: fixUser || who, date: b.dataset.date, s: b.dataset.s }, "Changed to " + FIXLAB[b.dataset.s].toLowerCase() + ".", "didit");
   if (a === "settime") { document.getElementById("when").value = b.dataset.t; return; }
   if (a === "to") { alertTo = b.dataset.to; var m = document.getElementById("msg").value; render(); document.getElementById("msg").value = m; return; }
   if (a === "done") return act({ action: "done", u: who }, "Marked done. Thanks!");
