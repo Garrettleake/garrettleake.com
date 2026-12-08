@@ -371,6 +371,12 @@ function act(a, msg, reopen) {
     .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); })
     .catch(function (e) { busy = false; toast(e && e.message === "limit" ? "You've already used your 2 away days." : "That didn't go through. Try again."); });
 }
+function turnHead(d) {
+  var m = d.missed || 0;
+  if (!m) return '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
+  return '<span class="pill bad">! Your turn (' + (m <= 2 ? m + "/2" : "missed " + m + " days") + ')</span><h2>Today is your robot day</h2><p class="small muted" style="margin-top:-6px">' +
+    (m === 1 ? "Since you missed yesterday\'s turn, it moved to today." : "Since you\'ve missed " + m + " days in a row, it is still your turn. Please get it done today.") + "</p>";
+}
 function awayCard(d) {
   var sw = state.swap, cov = sw && sw.away && sw.from === who && sw.status === "pending";
   return '<span class="pill plain">Not home \u00b7 away day ' + (d.awayRun || 1) + ' of 2</span><h2>Your turn moves to tomorrow</h2><p class="muted">No more reminders today, and today does not count as missed.' + (cov ? " The others were asked if they can cover today." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">I\'m home after all. Put my turn back on</button>';
@@ -541,9 +547,7 @@ function roommateScreen() {
   } else if (d.status === "away") {
     h += awayCard(d);
   } else if (d.due) {
-    h += d.missed >= 2 ? '<span class="pill bad">Missed ' + d.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
-      : d.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
-      : '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
+    h += turnHead(d);
     h += '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li></ul>';
     if (o.duty.due && (o.duty.missed > 0 || o.duty.pushes > 0) && d.missed === 0) h += '<p class="note warn">' + NAMES[other(who)] + " missed his robot day yesterday. Make sure both robots are fully charged in the app before you run them.</p>";
     if (d.remindAt) h += '<p class="note info">Reminder set for ' + fmtHM(d.remindAt) + ".</p>";
@@ -716,9 +720,7 @@ function garrettHome() {
   else if (gd.status === "pushed") h += '<span class="pill warn">Push ' + gd.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.' + (state.swap && state.swap.away && state.swap.from === who && state.swap.status === "pending" ? " The others were asked if they can do it today instead." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">Changed my mind. Put my turn back on today</button>';
   else if (gd.status === "away") h += awayCard(gd);
   else if (gd.due || t === "garrett") {
-    h += gd.missed >= 2 ? '<span class="pill bad">Missed ' + gd.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
-      : gd.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
-      : '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
+    h += turnHead(gd);
     h += '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li></ul>';
     if (gd.remindAt) h += '<p class="note info">Reminder set for ' + fmtHM(gd.remindAt) + ".</p>";
     h += '<button class="btn primary big" data-act="done">' + ICON_CHECK + 'Done</button>';
