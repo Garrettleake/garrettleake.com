@@ -110,7 +110,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .day .whos.two .who{width:21px;height:21px;font-size:11px}
 .mk{position:absolute;right:-5px;bottom:-5px;width:15px;height:15px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--surface)}
 .mk svg{width:9px;height:9px}
-.mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}.mk.push{background:#F2B705}
+.mk.ok{background:#1F9D5C}.mk.bad{background:#D8423D}.mk.push{background:#F2B705}.mk.away{background:#8A8F98}
 .whos.two .mk{width:13px;height:13px;right:-4px;bottom:-5px}.whos.two .mk svg{width:8px;height:8px}
 .day .whos.three{gap:1px}.day .whos.three .who{width:15px;height:15px;font-size:9px}
 .whos.three .mk{width:10px;height:10px;right:-3px;bottom:-5px;border-width:1px}.whos.three .mk svg{width:6px;height:6px}
@@ -359,7 +359,15 @@ function act(a, msg) {
   fetch(CONFIG.apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(a) })
     .then(function (r) { return r.json(); })
     .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (msg) toast(msg); })
-    .catch(function () { busy = false; toast("That didn't go through. Try again."); });
+    .catch(function (e) { busy = false; toast(e && e.message === "limit" ? "You've already used your 2 away days." : "That didn't go through. Try again."); });
+}
+function awayCard(d) {
+  var sw = state.swap, cov = sw && sw.away && sw.from === who && sw.status === "pending";
+  return '<span class="pill plain">Not home \u00b7 away day ' + (d.awayRun || 1) + ' of 2</span><h2>Your turn moves to tomorrow</h2><p class="muted">No more reminders today, and today does not count as missed.' + (cov ? " The others were asked if they can cover today." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">I\'m home after all. Put my turn back on</button>';
+}
+function awayButton(d) {
+  if ((d.awayRun || 0) >= 2) return '<p class="small muted">You\'ve used both away days for this turn. Please do the robots today, or ask someone to swap.</p>';
+  return '<button class="btn ghost" data-act="sheet" data-sheet="away">I\'m not home today</button>';
 }
 
 /* ---------- screens ---------- */
@@ -520,6 +528,8 @@ function roommateScreen() {
     h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(d.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
   } else if (d.status === "pushed") {
     h += '<span class="pill warn">Push ' + d.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
+  } else if (d.status === "away") {
+    h += awayCard(d);
   } else if (d.due) {
     h += d.missed >= 2 ? '<span class="pill bad">Missed ' + d.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
       : d.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
@@ -532,11 +542,11 @@ function roommateScreen() {
       '<button class="btn ghost" data-act="sheet" data-sheet="tomorrow"' + (d.pushes >= 2 ? " disabled" : "") + ">Do it tomorrow</button>" +
       '<button class="btn ghost" data-act="sheet" data-sheet="vacation">I\'m on vacation</button></div>';
     if (d.pushes >= 2) h += '<p class="small muted">You\'ve moved this twice already. If you\'re away, tap I\'m on vacation.</p>';
-    h += swapLink();
+    h += awayButton(d) + swapLink();
   } else {
     h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">Your next turn is ' + nextTurn(who) + '.</p>';
   }
-  if (!p.vacationUntil && !(d.due && d.status !== "done" && d.status !== "pushed")) h += '<button class="btn line" data-act="sheet" data-sheet="vacation">Going on vacation?</button>';
+  if (!p.vacationUntil && !(d.due && d.status !== "done" && d.status !== "pushed" && d.status !== "away")) h += '<button class="btn line" data-act="sheet" data-sheet="vacation">Going on vacation?</button>';
   h += "</div>";
   if (p.alert) {
     h += '<div class="card"><h3>From Garrett in the group chat</h3><p class="quote">' + esc(p.alert.message) + "</p>";
@@ -580,18 +590,22 @@ function swapAskText(sw) {
       ? f + " won't be here tomorrow, which is his robot day. He is asking to switch: he does today's robots for you, and you do tomorrow's."
       : f + " won't be here tomorrow, which is his robot day. He is asking you to take tomorrow's turn, and he will take your next one.";
   }
+  if (sw.away) return f + " isn't home today. Can you take today's robot turn? He will take your next one.";
   return f + " asked to swap robot days with you. He would like you to take today's turn, and he will take your next one.";
 }
 function swapCard() {
   var sw = state.swap; if (!sw) return "";
   var f = NAMES[sw.from], t = swapToName(sw), tm = sw.kind === "tomorrow", ok = '<button class="linkbtn" data-act="swapclear" style="align-self:flex-start">OK, got it</button>';
-  if (swapCanAnswer(sw)) return '<div class="card"><h3>Swap request</h3><p>' + swapAskText(sw) + " Either answer is totally fine.</p>" +
+  if (swapCanAnswer(sw)) return '<div class="card"><h3>' + (sw.away ? "Can you cover today?" : "Swap request") + "</h3><p>" + swapAskText(sw) + " Either answer is totally fine.</p>" +
       '<div class="row2"><button class="btn primary" data-act="swapyes">Yes, I can</button><button class="btn ghost" data-act="swapno">Sorry, I can\'t</button></div></div>';
   if (who === sw.to && sw.status === "yes") {
     if (!tm) return '<div class="card"><p class="note good">You are covering ' + f + "'s robot turn today. Thank you!</p></div>";
     return '<div class="card"><p class="note good">' + (sw.take === "today" ? "You switched with " + f + ". He has today's robot turn, and you have tomorrow's." : "You are covering " + f + "'s robot turn tomorrow. He takes your next one on " + fmtDate(sw.take) + ".") + " Thank you!</p></div>";
   }
   if (who !== sw.from) return "";
+  if (sw.away && sw.status === "pending") return "";
+  if (sw.away && sw.status === "no") return '<div class="card"><p class="note info">Nobody can cover today. Your robot turn moves to tomorrow.</p>' + ok + "</div>";
+  if (sw.away && sw.status === "yes") return '<div class="card"><p class="note good">' + t + " is covering the robots today. You take his next turn instead.</p>" + ok + "</div>";
   if (sw.status === "pending") return '<div class="card"><p class="note info">You asked ' + t + " to swap days. Waiting for an answer.</p>" + '<button class="linkbtn" data-act="swapclear" style="align-self:flex-start">Cancel my request</button></div>';
   if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' said yes. ' + (!tm ? "He has today's turn, and you take his next one." : sw.take === "today" ? "You have today's robot turn, and he takes tomorrow's." : "He takes tomorrow's turn, and you take his next one on " + fmtDate(sw.take) + ".") + "</p>" + ok + "</div>";
   return '<div class="card"><p class="note warn">' + (sw.to === "any" ? "Nobody can swap. " : t + ' responded: "Sorry, I can\'t." ') + (tm ? "Tomorrow" : "Today") + " is still your turn." + (tm || sw.from === "garrett" || sw.to === "garrett" || sw.to === "any" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
@@ -612,6 +626,7 @@ function manageCard() {
     else {
       if (d.status === "done") x += b("undo", u, "Undo his Done");
       else if (d.status === "pushed") x += b("unpush", u, "Put his turn back on today");
+      else if (d.status === "away") x += b("home", u, "Put his turn back on today");
       else if (d.due) x += b("tomorrow", u, "Move his turn to tomorrow");
       else if (!p.cleared) x += b("giveduty", u, "Give " + n + " a robot turn today");
       if (d.remindAt && d.status !== "done") x += b("clearremind", u, "Clear his " + fmtHM(d.remindAt) + " reminder");
@@ -631,7 +646,7 @@ function manageCard() {
 }
 function forgotCard() {
   if (!state || !state.claim) return "";
-  return '<div class="card"><h3>Forgot to tap Done?</h3><p class="small muted">If you did the robots on a past day and forgot to mark it, you can fix it here.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">I did it, I forgot to tap Done</button></div>';
+  return '<div class="card"><h3>Fix a past day</h3><p class="small muted">Did the robots and forgot to tap Done, or weren\'t home that day? You can fix a missed day here.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">Fix a missed day</button></div>';
 }
 function missedNotices() {
   var ns = (state && state.notices) || []; if (who !== "garrett" || !ns.length) return "";
@@ -674,6 +689,7 @@ function statusOf(u) {
   if (!st.installedAt) return { pill: "plain", label: "Not on the app yet", sub: "He still gets text reminders. His turns show here once he installs the app." };
   if (p.vacationUntil) return { pill: "info", label: "Vacation", sub: "Back " + fmtDate(p.vacationUntil) + "." };
   if (d.status === "done") return { pill: "good", label: "Done", sub: "Finished at " + fmtTime(d.doneAt) + "." };
+  if (d.status === "away") return { pill: "plain", label: "Not home", sub: "Turn moves to tomorrow. Away day " + (d.awayRun || 1) + " of 2." };
   if (d.status === "pushed") return { pill: "warn", label: "Pushed", sub: "Moved to tomorrow. Push " + d.pushes + " of 2." };
   if (d.due) return { pill: d.missed ? "bad" : "warn", label: d.missed ? "Missed " + d.missed + (d.missed > 1 ? " days" : " day") : "Not done yet",
     sub: d.remindAt ? "Asked for a reminder at " + fmtHM(d.remindAt) + "." : "No reply yet today.", open: true };
@@ -683,12 +699,13 @@ function adminButton() { return '<button class="btn danger sm" data-act="sheet" 
 function garrettHome() {
   var t = OWNER[new Date().getDay()], h = topBar("Garrett");
   var gd = (state.people.garrett || {}).duty || {};
-  var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.due;
+  var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
   h += missedNotices() + swapCard();
   h += '<div class="card focus">';
   if (state.gvac) h += '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
   else if (gd.status === "done") h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(gd.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
   else if (gd.status === "pushed") h += '<span class="pill warn">Push ' + gd.pushes + ' of 2 used</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.</p><button class="btn ghost" data-act="done">I did it today after all</button>';
+  else if (gd.status === "away") h += awayCard(gd);
   else if (gd.due || t === "garrett") {
     h += gd.missed >= 2 ? '<span class="pill bad">Missed ' + gd.missed + ' days in a row</span><h2>Please get the robots done today</h2>'
       : gd.missed === 1 ? '<span class="pill warn">Missed yesterday</span><h2>Today is your robot day</h2>'
@@ -700,7 +717,7 @@ function garrettHome() {
       '<button class="btn ghost" data-act="sheet" data-sheet="tomorrow"' + (gd.pushes >= 2 ? " disabled" : "") + '>Do it tomorrow</button>' +
       '<button class="btn ghost" data-act="sheet" data-sheet="gvacation">I\'m on vacation</button></div>';
     if (gd.pushes >= 2) h += '<p class="small muted">You\'ve moved this twice already.</p>';
-    if (gd.due) h += swapLink();
+    if (gd.due) h += awayButton(gd) + swapLink();
   }
   else h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">' + NAMES[t] + " has the robots today. Your next turn is " + nextTurn("garrett") + ".</p>";
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>';
@@ -722,7 +739,7 @@ function adminScreen() {
   if (h.length > mark) h = h.slice(0, mark) + '<h2 class="sec">Needs your attention</h2>' + h.slice(mark);
   h += '<h2 class="sec">Robots today</h2><div class="card focus">';
   var gdu = (state.people.garrett || {}).duty || {};
-  if (mine) h += '<p class="note info">Today is your day to run the robots.' + (gdu.status === "done" ? " You marked it done at " + fmtTime(gdu.doneAt) + "." : gdu.status === "pushed" ? " You moved it to tomorrow." : "") + "</p>";
+  if (mine) h += '<p class="note info">Today is your day to run the robots.' + (gdu.status === "done" ? " You marked it done at " + fmtTime(gdu.doneAt) + "." : gdu.status === "pushed" ? " You moved it to tomorrow." : gdu.status === "away" ? " You marked yourself not home." : "") + "</p>";
   else if (gdu.due && gdu.status === "pending") h += '<p class="note warn">You still have a robot turn open from ' + (gdu.missed ? "a missed day" : "a moved day") + ".</p>";
   ["brandon", "shawn"].forEach(function (u) {
     var s = statusOf(u), p = state.people[u];
@@ -761,26 +778,27 @@ function weekCard() {
   var wk = state && state.week, marks = (wk && wk.marks) || {}, any = false;
   var CHK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var CRS = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
-  var ARW = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7M6.5 3l3 3-3 3" fill="none" stroke="#2B2100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', anyPush = false;
+  var ARW = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7M6.5 3l3 3-3 3" fill="none" stroke="#2B2100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', anyPush = false, anyAway = false;
+  var AWY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.2L6 2.8l3.8 3.4M3.4 5.6v3.6h5.2V5.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   [1, 2, 3, 4, 5, 6, 0].forEach(function (k, i) {
     var own = OWNER[k], list = [], ms = [];
     if (wk) { var p = wk.start.split("-"), dt = new Date(+p[0], +p[1] - 1, +p[2] + i); ms = marks[isoDate(dt)] || []; }
-    if (wk && k === t && state.people) ms = ms.concat(["brandon", "shawn", "garrett"].filter(function (u) { var d = state.people[u] && state.people[u].duty; return d && d.status === "pushed" && d.date === state.today; }).map(function (u) { return { u: u, s: "pushed" }; }));
+    if (wk && k === t && state.people) ms = ms.concat(["brandon", "shawn", "garrett"].filter(function (u) { var d = state.people[u] && state.people[u].duty; return d && (d.status === "pushed" || d.status === "away") && d.date === state.today; }).map(function (u) { return { u: u, s: state.people[u].duty.status }; }));
     ms.forEach(function (x) { if (x.s === "done") list.push({ u: x.u, r: "ok" }); });
     ms.forEach(function (x) {
-      if ((x.s === "missed" || x.s === "pushed") && !list.some(function (y) { return y.u === x.u; })) list.push({ u: x.u, r: x.s === "pushed" ? "push" : "bad" });
+      if ((x.s === "missed" || x.s === "pushed" || x.s === "away") && !list.some(function (y) { return y.u === x.u; })) list.push({ u: x.u, r: x.s === "pushed" ? "push" : x.s === "away" ? "away" : "bad" });
     });
     if (!list.length) list.push({ u: own, r: "" });
     list.sort(function (a, b) { return (a.u === own ? 0 : 1) - (b.u === own ? 0 : 1); });
     list = list.slice(0, 3);
     h += '<div class="day' + (k === t ? " today" : "") + (OWNER[k] === who ? " me" : "") + '"><span>' + DAYS[k] + '</span><span class="whos' + (list.length > 2 ? " two three" : list.length > 1 ? " two" : "") + '">' +
       list.map(function (x) {
-        if (x.r) any = true; if (x.r === "push") anyPush = true;
-        var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : x.r === "push" ? ", moved to the next day" : "");
-        return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : x.r === "push" ? '<i class="mk push">' + ARW + "</i>" : "") + "</span>";
+        if (x.r) any = true; if (x.r === "push") anyPush = true; if (x.r === "away") anyAway = true;
+        var lab = NAMES[x.u] + (x.r === "ok" ? ", done" : x.r === "bad" ? ", not done" : x.r === "push" ? ", moved to the next day" : x.r === "away" ? ", not home" : "");
+        return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : x.r === "push" ? '<i class="mk push">' + ARW + "</i>" : x.r === "away" ? '<i class="mk away">' + AWY + "</i>" : "") + "</span>";
       }).join("") + "</span></div>";
   });
-  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + (anyPush ? '<span><i class="mk push inl">' + ARW + "</i> Moved</span>" : "") + "</div></div>";
+  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + (anyPush ? '<span><i class="mk push inl">' + ARW + "</i> Moved</span>" : "") + (anyAway ? '<span><i class="mk away inl">' + AWY + "</i> Not home</span>" : "") + "</div></div>";
 }
 function pushCard() {
   var h = '<div class="card"><h3>Notifications</h3>';
@@ -814,12 +832,12 @@ function openSheet(kind) {
       (ch.length > 1 ? '<button class="btn ghost" data-act="swapreq" data-kind="' + k + '" data-to="any">Ask anyone who is available</button><p class="small muted" style="margin-top:-6px">Both get asked. The first one to say yes takes it.</p>' : "");
   }
   if (kind === "didit") {
-    h = '<h2>Which day did you do the robots?</h2><p class="muted">Pick the day you cleaned and filled both robots. It gets a green check, and any reminders for that turn stop.' + (who === "garrett" ? "" : " Garrett is told.") + "</p>" +
-      ((state.claim || []).slice().reverse().map(function (dt) { return '<button class="btn primary" data-act="didit" data-date="' + dt + '">' + fmtDate(dt) + "</button>"; }).join(""));
+    h = '<h2>Fix a missed day</h2><p class="muted">Tap I did it if you cleaned and filled both robots that day. It gets a green check and reminders for that turn stop. Tap I wasn\'t home to change the red X to a grey away mark. The turn still needs doing.' + (who === "garrett" ? "" : " Garrett is told either way.") + "</p>" +
+      ((state.claim || []).slice().reverse().map(function (dt) { return '<p style="margin:6px 0 -4px"><b>' + fmtDate(dt) + '</b></p><div class="row2"><button class="btn primary" data-act="didit" data-date="' + dt + '">I did it</button><button class="btn ghost" data-act="wasaway" data-date="' + dt + '">I wasn\'t home</button></div>'; }).join(""));
     if (!(state.claim || []).length) h = '<h2>Nothing to fix</h2><p class="muted">You have no missed days in the last 7 days. If you miss tapping Done on one of your days, it will show up here so you can mark it.</p>';
   }
   if (kind === "swapask") {
-    h = "<h2>" + NAMES[state.swap.from] + ' asked to swap robot days</h2><p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
+    h = "<h2>" + NAMES[state.swap.from] + (state.swap.away ? " isn\'t home today</h2>" : " asked to swap robot days</h2>") + '<p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
       '<button class="btn primary" data-act="swapyes">Accept</button><button class="btn ghost" data-act="swapno">Decline</button><button class="btn ghost" data-act="swaplater">Remind me later</button>';
   }
   if (kind === "problem") {
@@ -857,6 +875,9 @@ function openSheet(kind) {
     var n = new Date(), hr = (n.getHours() + 1) % 24;
     h = '<h2>When should I remind you?</h2><div class="chips"><button class="chip" data-act="settime" data-t="' + pad(hr) + ":" + pad(n.getMinutes()) + '">In 1 hour</button><button class="chip" data-act="settime" data-t="18:00">6:00 PM</button><button class="chip" data-act="settime" data-t="21:00">9:00 PM</button></div>' +
       '<label class="small muted" for="when">Or pick a time</label><input id="when" type="time" value="' + pad(hr) + ':00"><button class="btn primary" data-act="later">Set reminder</button>';
+  }
+  if (kind === "away") {
+    h = "<h2>Not home today?</h2><p class=\"muted\">Reminders stop for today and today does not count as missed. " + (who === "garrett" ? "Brandon and Shawn" : NAMES[other(who)] + " and Garrett") + " get asked if they can cover. If someone does, you take his next turn. If nobody can, your turn moves to tomorrow. This is away day " + ((d.awayRun || 0) + 1) + ' of 2.</p><button class="btn primary" data-act="away">Yes, I\'m not home today</button>';
   }
   if (kind === "tomorrow") {
     h = "<h2>Move your turn to tomorrow?</h2><p class=\"muted\">Reminders stop for today and start again tomorrow. You can do this 2 days in a row. This is push " + (d.pushes + 1) + ' of 2.</p><button class="btn primary" data-act="tomorrow">Yes, move it to tomorrow</button>';
@@ -929,6 +950,9 @@ document.addEventListener("click", function (e) {
   if (a === "back") return act({ action: "back", u: who }, "Welcome back.");
   if (a === "read") return act({ action: "read", u: who }, "Got it. Garrett can see you read it.");
   if (a === "tomorrow") return act({ action: "tomorrow", u: who }, "Moved to tomorrow.");
+  if (a === "away") return act({ action: "away", u: who }, "Got it. The others were asked to cover.");
+  if (a === "home") return act({ action: "home", u: who }, "Your turn is back on today.");
+  if (a === "wasaway") return act({ action: "wasaway", u: who, date: b.dataset.date }, "Changed to not home.");
   if (a === "later") { var t = document.getElementById("when").value; if (!t) return toast("Pick a time first."); return act({ action: "later", u: who, time: t }, "I'll remind you at " + fmtHM(t) + "."); }
   if (a === "vacation") { var d = document.getElementById("backdate").value; if (!d) return toast("Pick the day you're back."); return act({ action: "vacation", u: who, date: d }, "Enjoy your trip."); }
   if (a === "nudge") return act({ action: "nudge", u: b.dataset.u }, "Reminder sent to " + NAMES[b.dataset.u] + ".");
