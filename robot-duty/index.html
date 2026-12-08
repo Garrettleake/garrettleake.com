@@ -162,6 +162,14 @@ textarea{min-height:92px;resize:vertical}
 .hist .pushed{background:var(--warn-soft);color:var(--warn)}
 .hist .missed{background:var(--bad-soft);color:var(--bad)}
 .hist .away,.hist .cleared{background:var(--line);color:var(--muted)}
+.daypop{display:flex;flex-direction:column;gap:14px;align-items:stretch;text-align:center;animation:daypop .45s cubic-bezier(.2,.9,.3,1.2)}
+.daypop .ring{width:92px;height:92px;border-radius:50%;margin:4px auto 0;display:flex;align-items:center;justify-content:center;background:var(--accent-soft,rgba(80,120,255,.14));animation:daypulse 1.8s ease-in-out infinite}
+.daypop.late .ring{background:var(--bad-soft)}
+.daypop .ring .logo{width:56px;height:56px;margin:0}
+.daypop h2{font-size:26px;margin:0}.daypop .todo{text-align:left}
+@keyframes daypop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
+@keyframes daypulse{0%,100%{box-shadow:0 0 0 0 rgba(80,120,255,.28)}50%{box-shadow:0 0 0 14px rgba(80,120,255,0)}}
+@media (prefers-reduced-motion:reduce){.daypop,.daypop .ring{animation:none}}
 .fixrow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left}
 .fixrow small{font-weight:600;color:var(--muted)}
 .fixopts{display:flex;flex-direction:column;gap:8px;padding:2px 0 8px 12px;border-left:3px solid var(--line);margin-left:6px}
@@ -395,7 +403,7 @@ function render() {
   else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : (state.setup && state.setup[who] && state.setup[who].checkDue ? checkScreen() : roommateScreen());
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
-  swapPopup();
+  swapPopup(); dayPopup();
 }
 function topBar(name) {
   var d = new Date();
@@ -626,6 +634,15 @@ function swapCard() {
   if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' said yes. ' + (!tm ? "He has today's turn, and you take his next one." : sw.take === "today" ? "You have today's robot turn, and he takes tomorrow's." : "He takes tomorrow's turn, and you take his next one on " + fmtDate(sw.take) + ".") + "</p>" + ok + "</div>";
   return '<div class="card"><p class="note warn">' + (sw.to === "any" ? "Nobody can swap. " : t + ' responded: "Sorry, I can\'t." ') + (tm ? "Tomorrow" : "Today") + " is still your turn." + (tm || sw.from === "garrett" || sw.to === "garrett" || sw.to === "any" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
 }
+function dayPopup() {
+  if (!who || !setupDone || sheet || !state || adminView || chatView) return;
+  if (who !== "garrett" && state.setup && state.setup[who] && state.setup[who].checkDue) return;
+  var p = state.people[who], d = p && p.duty;
+  if (!d || !d.due || d.status !== "pending" || p.vacationUntil || p.cleared || (who === "garrett" && state.gvac)) return;
+  var key = (state.today || isoDate(new Date())) + ":" + (d.missed || 0);
+  if (store("daypop") === key) return;
+  store("daypop", key); openSheet("myday");
+}
 function swapPopup() {
   var sw = state && state.swap;
   if (!who || !setupDone || sheet || !swapCanAnswer(sw)) return;
@@ -854,6 +871,13 @@ function openSheet(kind) {
         return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
+  if (kind === "myday") {
+    var mm = d.missed || 0;
+    h = '<div class="daypop' + (mm ? " late" : "") + '"><div class="ring">' + LOGO + "</div><h2>" + (mm ? "It\'s still your robot day" : "Today is your robot day") + "</h2>" +
+      '<p class="muted">' + (mm === 1 ? "You missed yesterday\'s turn, so it moved to today." : mm > 1 ? "You\'ve missed " + mm + " days in a row. Please get it done today." : "Hey " + NAMES[who] + ", the robots are yours today.") + "</p>" +
+      '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li><li>Tap Done when you finish</li></ul>' +
+      '<button class="btn primary big" data-act="close">Next</button></div>';
+  }
   if (kind === "swapask") {
     h = "<h2>" + NAMES[state.swap.from] + (state.swap.why === "push" ? " can\'t do the robots today</h2>" : state.swap.away ? " isn\'t home today</h2>" : " asked to swap robot days</h2>") + '<p class="muted">' + swapAskText(state.swap) + ' Either answer is totally fine.</p>' +
       '<button class="btn primary" data-act="swapyes">Accept</button><button class="btn ghost" data-act="swapno">Decline</button><button class="btn ghost" data-act="swaplater">Remind me later</button>';
@@ -904,7 +928,7 @@ function openSheet(kind) {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
 function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
