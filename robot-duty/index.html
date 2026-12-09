@@ -630,12 +630,13 @@ function cleanerCard() {
   var pct = Math.min(100, Math.round(c.total / (c.limit + 1) * 100)), col = c.over ? "var(--bad)" : c.total >= 10 ? "var(--warn)" : "var(--good)";
   var d1 = fmtDate(c.start).split(",")[1].trim(), d2 = fmtDate(c.end).split(",")[1].trim();
   return '<div class="card" style="border:2px solid ' + col + '"><h3>\uD83E\uDDF9 Cleaner rule</h3>' +
-    '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " missed day" + (c.total === 1 ? "" : "s") + '</b><span class="small muted">limit ' + c.limit + "</span></p>" +
+    '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " missed day" + (c.total === 1 ? "" : "s") + '</b><span class="small muted">all three of us \u00b7 limit ' + c.limit + "</span></p>" +
     '<div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div>' +
     '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed; }).join(" \u00b7 ") + "</p>" +
     '<p class="small">' + (c.over ? "<b>Over the limit.</b> Garrett is hiring professional cleaners once a month, and about $50 each gets added to rent."
-      : "If the three of us have <b>more than " + c.limit + " missed days in total</b> from " + d1 + " through " + d2 + ", Garrett hires professional cleaners once a month and about <b>$50 each</b> gets added to rent (the cost is split between the three of us).") + "</p>" +
-    '<p class="small muted" style="margin:0">Only missed days (red X) count. Moved days and not-home days do <b>not</b> count.</p></div>';
+      : "As per our lease, if there are <b>more than " + c.limit + " missed days total between all three of us</b> from " + d1 + " through " + d2 + ", Garrett hires professional cleaners once a month and about <b>$50 each</b> gets added to rent (the cost is split between the three of us).") + "</p>" +
+    '<p class="small muted" style="margin:0">Only missed days (red X) count. Moved days and not-home days do <b>not</b> count.</p>' +
+    '<p class="small muted" style="margin:0">As per Section 9 of our lease agreement: "Maintenance and cleanliness of carpets and flooring are tenants\' responsibility during occupancy, when moving, and at their own expense. Tenants are encouraged to use professional cleaning services."</p></div>';
 }
 function rewardCard() { return cleanerCard() + (who === "garrett" ? statsAll() : ""); }
 function tradeCan(tr) { return !!tr && tr.status === "pending" && who !== tr.from && (tr.to === who || tr.to === "any") && !((tr.declined || {})[who]); }
