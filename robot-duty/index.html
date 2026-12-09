@@ -59,6 +59,8 @@ p{margin:0}
 .msg .who{display:flex;justify-content:space-between;gap:8px;font-weight:700}
 .msg .who time{font-weight:500;font-size:13px;color:var(--muted)}
 .msg p{font-size:17px;overflow-wrap:anywhere}
+.chatimg{width:100%;max-height:340px;object-fit:cover;border-radius:14px;background:var(--line);min-height:120px;display:block}
+.chatimg.full{max-height:none;object-fit:contain;min-height:0}
 .msg .rc{font-size:13px;color:var(--muted)}
 .msg .btn{min-height:44px;font-size:15px}
 .chatbox{width:100%;min-height:76px;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:12px;font:inherit;font-size:17px;resize:vertical}
@@ -170,6 +172,20 @@ textarea{min-height:92px;resize:vertical}
 @keyframes daypop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
 @keyframes daypulse{0%,100%{box-shadow:0 0 0 0 rgba(80,120,255,.28)}50%{box-shadow:0 0 0 14px rgba(80,120,255,0)}}
 @media (prefers-reduced-motion:reduce){.daypop,.daypop .ring{animation:none}}
+.missbtn{display:flex;align-items:center;gap:6px;border-radius:999px;padding:7px 12px;font-weight:800;font-size:14px;background:var(--good-soft);color:var(--good);font-variant-numeric:tabular-nums}
+.missbtn.warn{background:var(--warn-soft);color:var(--warn)}.missbtn.bad{background:var(--bad-soft);color:var(--bad)}
+.missbtn small{font-weight:700;font-size:11px;opacity:.85}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .hd{text-align:center;font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.04em;padding-bottom:2px}
+.cell{min-height:58px;border-radius:12px;background:var(--bg);padding:4px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.cell.off{background:transparent;opacity:.35}.cell.today{outline:2px solid var(--accent);outline-offset:-2px}
+.cell .n{font-size:11px;font-weight:700;color:var(--muted);align-self:flex-start;padding-left:4px}
+.cell .bs{display:flex;gap:3px;justify-content:center;flex-wrap:wrap}
+.cb{position:relative;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--surface);color:var(--ink);border:1.5px solid var(--line)}
+.cb.me{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.cb.soon{opacity:.45}
+.bs.n2 .cb{width:19px;height:19px;font-size:10px}.bs.n3 .cb{width:15px;height:15px;font-size:8px;border-width:1px}
+.cb .mk{width:13px;height:13px;right:-5px;bottom:-5px}.cb .mk svg{width:8px;height:8px}
+.bs.n2 .cb .mk,.bs.n3 .cb .mk{width:10px;height:10px;right:-4px;bottom:-4px;border-width:1px}.bs.n2 .cb .mk svg,.bs.n3 .cb .mk svg{width:6px;height:6px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .stat{border-radius:14px;padding:10px 4px;text-align:center;display:flex;flex-direction:column;gap:1px;background:var(--line)}
 .stat b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.stat span{font-size:12px;font-weight:700}
@@ -237,20 +253,83 @@ function chatScreen() {
   h += '<div class="card"><h3>Chat and announcements</h3>';
   if (!list.length) h += '<p class="muted">No messages yet. Anything typed here goes to everyone in the house.</p>';
   list.forEach(function (m) {
-    h += '<div class="msg"><div class="who"><span>' + (m.by === who ? "You" : NAMES[m.by]) + "</span><time>" + fmtWhen(m.t) + "</time></div><p>" + esc(m.text) + "</p>";
+    h += '<div class="msg"><div class="who"><span>' + (m.by === who ? "You" : NAMES[m.by]) + "</span><time>" + fmtWhen(m.t) + "</time></div>" + chatPhoto(m) + (m.text ? "<p>" + esc(m.text) + "</p>" : "");
     if (m.by !== who) h += m.ack && m.ack[who] ? '<span class="pill good" style="align-self:flex-start">You acknowledged this</span>' : '<button class="btn primary" data-act="chatack" data-id="' + esc(m.id) + '">Acknowledge</button>';
     else if (state.level || (DEMO && who === "garrett")) h += '<span class="rc">' + EVERYONE.filter(function (u) { return u !== m.by; }).map(function (u) { return receipt(m, u); }).join("<br>") + "</span>";
     h += "</div>";
   });
-  h += '</div><div class="card"><label class="small muted" for="chattext">Message to everyone</label><textarea id="chattext" class="chatbox" maxlength="240" placeholder="Type a message">' + esc(chatDraft) + '</textarea><button class="btn primary" data-act="chatsend">Send to everyone</button><p class="small muted">Everyone gets a notification. Anyone who has not tapped Acknowledge after 24 hours gets a reminder.</p></div>';
+  h += '</div><div class="card"><label class="small muted" for="chattext">Message to everyone</label><textarea id="chattext" class="chatbox" maxlength="240" placeholder="Type a message">' + esc(chatDraft) + '</textarea><div class="row2"><button class="btn ghost" data-act="chatpick">Add a photo</button><button class="btn primary" data-act="chatsend">Send to everyone</button></div><p class="small muted">Everyone gets a notification. Anyone who has not tapped Acknowledge after 24 hours gets a reminder. Photos are shrunk to send, and only the 5 newest photos are kept.</p></div>';
   return h;
+}
+var imgCache = {};
+function chatPhoto(m) {
+  if (m.gone) return '<p class="small muted">Photo no longer available. Only the 5 newest photos are kept.</p>';
+  if (!m.img) return "";
+  return '<img class="chatimg" data-act="photo" data-img="' + esc(m.img) + '" alt="Photo from ' + NAMES[m.by] + '"' + (imgCache[m.img] ? ' src="' + imgCache[m.img] + '"' : "") + ">";
+}
+function loadPhotos() {
+  if (DEMO) return;
+  Array.prototype.forEach.call(document.querySelectorAll("img[data-img]:not([src])"), function (el) {
+    var id = el.dataset.img;
+    if (imgCache[id]) { el.src = imgCache[id]; return; }
+    if (imgCache["?" + id]) return; imgCache["?" + id] = 1;
+    fetch(CONFIG.apiUrl + "?img=" + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.data) return;
+      imgCache[id] = "data:image/jpeg;base64," + j.data;
+      Array.prototype.forEach.call(document.querySelectorAll('img[data-img="' + id + '"]'), function (x) { x.src = imgCache[id]; });
+    }).catch(function () { delete imgCache["?" + id]; });
+  });
+}
+// Shrinks a picked photo to a small JPEG (under about 45 KB) so it fits in the app's storage.
+function shrinkPhoto(file, cb) {
+  var rd = new FileReader();
+  rd.onerror = function () { cb(null); };
+  rd.onload = function () {
+    var im = new Image();
+    im.onerror = function () { cb(null); };
+    im.onload = function () {
+      var side = 1000, q = 0.7, out = null;
+      for (var tries = 0; tries < 12; tries++) {
+        var sc = Math.min(1, side / Math.max(im.width, im.height)), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(im.width * sc)); cv.height = Math.max(1, Math.round(im.height * sc));
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+        out = cv.toDataURL("image/jpeg", q).split(",")[1] || "";
+        if (out.length <= 58000) break;
+        if (q > 0.45) q -= 0.12; else side = Math.round(side * 0.8);
+      }
+      cb(out && out.length <= 58000 ? out : null);
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+// The file input lives outside the re-rendered screen, so picking a photo still works if the app refreshes while the picker is open.
+var photoCap = "";
+function pickPhoto() {
+  var cf = document.getElementById("chatfile");
+  if (!cf) {
+    cf = document.createElement("input"); cf.type = "file"; cf.accept = "image/*"; cf.id = "chatfile"; cf.style.display = "none"; document.body.appendChild(cf);
+    cf.addEventListener("change", function () {
+      var f = cf.files && cf.files[0]; cf.value = "";
+      if (!f) return;
+      if (DEMO) return toast("Photos only work in the real app.");
+      toast("Sending photo...");
+      shrinkPhoto(f, function (data) {
+        if (!data) return toast("That photo couldn't be used. Try a different one.");
+        chatDraft = "";
+        act({ action: "chatimg", data: data, text: photoCap }, "Photo sent to everyone.");
+      });
+    });
+  }
+  photoCap = ((document.getElementById("chattext") || {}).value || "").trim(); chatDraft = photoCap;
+  cf.click();
 }
 function chatAdminCard() {
   var list = (state.chat || []).slice(-8).reverse();
   var h = '<h2 class="sec">Chat and announcements</h2><div class="card"><p class="small muted">Who has read and acknowledged each message. Newest first.</p>';
   if (!list.length) h += '<p class="muted small">No messages yet.</p>';
   list.forEach(function (m) {
-    h += '<div class="msg"><div class="who"><span>' + NAMES[m.by] + "</span><time>" + fmtWhen(m.t) + "</time></div><p>" + esc(m.text) + '</p><span class="rc">' +
+    h += '<div class="msg"><div class="who"><span>' + NAMES[m.by] + "</span><time>" + fmtWhen(m.t) + "</time></div><p>" + (m.img || m.gone ? "[Photo] " : "") + esc(m.text) + '</p><span class="rc">' +
       EVERYONE.filter(function (u) { return u !== m.by; }).map(function (u) { return receipt(m, u); }).join("<br>") + "</span>" +
       (who === "garrett" ? '<button class="linkbtn" data-act="adm" data-a="chatdel" data-id="' + esc(m.id) + '" style="align-self:flex-start;font-size:13px">Delete this message</button>' : "") + "</div>";
   });
@@ -411,11 +490,12 @@ function render() {
   else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : (state.setup && state.setup[who] && state.setup[who].checkDue ? checkScreen() : roommateScreen());
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
+  loadPhotos();
   swapPopup(); tradePopup(); dayPopup();
 }
 function topBar(name) {
   var d = new Date();
-  return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right"><span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>" + (chatView ? "" : chatButton()) + "</div></div>";
+  return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right">' + (missButton() || '<span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>") + (chatView ? "" : chatButton()) + "</div></div>";
 }
 function pickScreen() {
   return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card">' + (setupDone ? "" : "<h3>Step 4 of 4</h3>") + '<h2>Who are you?</h2><p class="muted">Pick your name once. The app remembers it.</p><div class="who-list">' +
@@ -625,18 +705,54 @@ function statsAll() {
   var st = state && state.stats; if (!st || !st.people) return "";
   return '<div class="card"><h3>Everyone this month</h3>' + ["brandon", "shawn", "garrett"].map(function (u) { return '<p class="small" style="margin:6px 0 -4px"><b>' + NAMES[u] + "</b></p>" + statsTiles(st.people[u]); }).join("") + "</div>";
 }
+var MK = {
+  d: '<i class="mk ok"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>',
+  m: '<i class="mk bad"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></i>',
+  p: '<i class="mk push"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7M6.5 3l3 3-3 3" fill="none" stroke="#2B2100" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>',
+  a: '<i class="mk away"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.2L6 2.8l3.8 3.4M3.4 5.6v3.6h5.2V5.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></i>', t: "" };
+var MKWORD = { d: "done", m: "missed", p: "moved", a: "not home", t: "turn today" };
+function missButton() {
+  var c = state && state.cleaner; if (!c || !who || adminView || chatView) return "";
+  return '<button class="missbtn' + (c.over ? " bad" : c.total >= 10 ? " warn" : "") + '" data-act="sheet" data-sheet="month" aria-label="' + c.total + " of " + c.limit + ' missed days this month. Open the month calendar">' + c.total + "/" + c.limit + " <small>missed</small></button>";
+}
+function monthSheet() {
+  var m = state.month, c = state.cleaner, q = m.ym.split("-"), y = +q[0], mo = +q[1] - 1, last = new Date(y, mo + 1, 0).getDate();
+  var col = c.over ? "var(--bad)" : c.total >= 10 ? "var(--warn)" : "var(--good)", pct = Math.min(100, Math.round(c.total / (c.limit + 1) * 100));
+  var h = "<h2>" + MONTHS_LONG[mo] + " " + y + '</h2><p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
+    '<div style="height:10px;flex:none;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div><div class="cal">' +
+    ["M", "T", "W", "T", "F", "S", "S"].map(function (x) { return '<div class="hd">' + x + "</div>"; }).join("");
+  var lead = (new Date(y, mo, 1).getDay() + 6) % 7;
+  for (var i = 0; i < lead; i++) h += "<div></div>";
+  for (var n = 1; n <= last; n++) {
+    var iso = m.ym + "-" + pad(n), e = m.days[String(n)], list = [], dow = new Date(y, mo, n).getDay();
+    if (e) ["brandon", "shawn", "garrett"].forEach(function (u) { if (e[u]) list.push({ u: u, c: e[u] }); });
+    else if (iso >= m.today) { var ow = ownerOf(iso) || OWNER[dow]; if (ow) list.push({ u: ow, c: "t", soon: 1 }); }
+    h += '<div class="cell' + (iso < m.start ? " off" : "") + (iso === m.today ? " today" : "") + '"><span class="n">' + n + '</span><div class="bs n' + list.length + '">' +
+      list.map(function (x) { return '<span class="cb' + (x.u === who ? " me" : "") + (x.soon ? " soon" : "") + '" title="' + NAMES[x.u] + ", " + (x.soon ? "upcoming" : MKWORD[x.c]) + '">' + NAMES[x.u].charAt(0) + (MK[x.c] || "") + "</span>"; }).join("") + "</div></div>";
+  }
+  h += '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span><span>' + MK.d.replace("mk ok", "mk ok inl") + " Done</span><span>" + MK.p.replace("mk push", "mk push inl") + " Moved</span><span>" + MK.a.replace("mk away", "mk away inl") + " Not home</span><span>" + MK.m.replace("mk bad", "mk bad inl") + " Missed</span></div>";
+  h += '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed + " missed"; }).join(" \u00b7 ") + "</p>";
+  h += '<p class="small" style="margin:0">' + cleanerRuleText(c) + "</p>";
+  var pv = state.cleanerPrev;
+  if (pv) h += '<p class="note ' + (pv.over ? "warn" : "good") + '">Last month (' + MONTHS_LONG[+pv.ym.split("-")[1] - 1] + "): " + pv.total + " of " + pv.limit + " missed days. " + (pv.over ? "Over the limit, so cleaners are being hired." : "Under the limit.") + "</p>";
+  return h;
+}
+function cleanerRuleText(c) {
+  var q = c.start.split("-"), first = +q[2] === 1;
+  return c.over ? "<b>Over the limit this month.</b> As per our lease, Garrett is hiring professional cleaners, and about $50 each gets added to rent."
+    : "As per our lease, if there are <b>more than " + c.limit + " missed days in a month, total between all three of us</b>, Garrett hires professional cleaners that month and about <b>$50 each</b> gets added to rent (the cost is split between the three of us). " + (first ? "The count resets on the 1st of every month." : "This month counts from " + fmtDate(c.start).split(",")[1].trim() + ". After that it resets on the 1st of every month.");
+}
 function cleanerCard() {
   var c = state && state.cleaner; if (!c || !c.people) return "";
   var pct = Math.min(100, Math.round(c.total / (c.limit + 1) * 100)), col = c.over ? "var(--bad)" : c.total >= 10 ? "var(--warn)" : "var(--good)";
-  var d1 = fmtDate(c.start).split(",")[1].trim(), d2 = fmtDate(c.end).split(",")[1].trim();
-  return '<div class="card" style="border:2px solid ' + col + '"><h3>\uD83E\uDDF9 Cleaner rule</h3>' +
-    '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " missed day" + (c.total === 1 ? "" : "s") + '</b><span class="small muted">all three of us \u00b7 limit ' + c.limit + "</span></p>" +
+  return '<div class="card" style="border:2px solid ' + col + '"><h3>\uD83E\uDDF9 Cleaner rule \u00b7 ' + MONTHS_LONG[+c.start.split("-")[1] - 1] + "</h3>" +
+    '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
     '<div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div>' +
     '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed; }).join(" \u00b7 ") + "</p>" +
-    '<p class="small">' + (c.over ? "<b>Over the limit.</b> Garrett is hiring professional cleaners once a month, and about $50 each gets added to rent."
-      : "As per our lease, if there are <b>more than " + c.limit + " missed days total between all three of us</b> from " + d1 + " through " + d2 + ", Garrett hires professional cleaners once a month and about <b>$50 each</b> gets added to rent (the cost is split between the three of us).") + "</p>" +
+    '<p class="small">' + cleanerRuleText(c) + "</p>" +
     '<p class="small muted" style="margin:0">Only missed days (red X) count. Moved days and not-home days do <b>not</b> count.</p>' +
-    '<p class="small muted" style="margin:0">As per Section 9 of our lease agreement: "Maintenance and cleanliness of carpets and flooring are tenants\' responsibility during occupancy, when moving, and at their own expense. Tenants are encouraged to use professional cleaning services."</p></div>';
+    '<p class="small muted" style="margin:0">As per Section 9 of our lease agreement: "Maintenance and cleanliness of carpets and flooring are tenants\' responsibility during occupancy, when moving, and at their own expense. Tenants are encouraged to use professional cleaning services."</p>' +
+    (state.month ? '<button class="btn ghost" data-act="sheet" data-sheet="month">See the whole month</button>' : "") + "</div>";
 }
 function rewardCard() { return cleanerCard() + (who === "garrett" ? statsAll() : ""); }
 function tradeCan(tr) { return !!tr && tr.status === "pending" && who !== tr.from && (tr.to === who || tr.to === "any") && !((tr.declined || {})[who]); }
@@ -708,14 +824,17 @@ function swapCard() {
   if (sw.status === "yes") return '<div class="card"><p class="note good">' + t + ' said yes. ' + (!tm ? "He has today's turn, and you take his next one." : sw.take === "today" ? "You have today's robot turn, and he takes tomorrow's." : "He takes tomorrow's turn, and you take his next one on " + fmtDate(sw.take) + ".") + "</p>" + ok + "</div>";
   return '<div class="card"><p class="note warn">' + (sw.to === "any" ? "Nobody can swap. " : t + ' responded: "Sorry, I can\'t." ') + (tm ? "Tomorrow" : "Today") + " is still your turn." + (tm || sw.from === "garrett" || sw.to === "garrett" || sw.to === "any" ? "" : " Garrett has been told.") + "</p>" + ok + "</div>";
 }
+var dayPopShown = false;
 function dayPopup() {
   if (!who || !setupDone || sheet || !state || adminView || chatView) return;
   if (who !== "garrett" && state.setup && state.setup[who] && state.setup[who].checkDue) return;
   var p = state.people[who], d = p && p.duty;
   if (!d || !d.due || d.status !== "pending" || p.vacationUntil || p.cleared || (who === "garrett" && state.gvac)) return;
-  var key = (state.today || isoDate(new Date())) + ":" + (d.missed || 0);
-  if (store("daypop") === key) return;
-  store("daypop", key); openSheet("myday");
+  // Shows every time the app is opened while the turn is still waiting, until he does something about it
+  // (Done, Remind me later, or one of the "I can't do it today" choices).
+  if (dayPopShown) return;
+  if (d.remindAtTs && d.remindAtTs > Date.now() && !d.remindSent) return;
+  dayPopShown = true; openSheet("myday");
 }
 function swapPopup() {
   var sw = state && state.swap;
@@ -941,6 +1060,7 @@ function openSheet(kind) {
         return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
+  if (kind === "month") { if (!state.month || !state.cleaner) return; h = monthSheet(); }
   if (kind === "cant") {
     var opt = function (sh, t, sub) { return '<button class="btn ghost" data-act="sheet" data-sheet="' + sh + '" style="flex-direction:column;align-items:flex-start;text-align:left;gap:2px">' + t + '<small class="muted" style="font-weight:600">' + sub + "</small></button>"; };
     h = '<h2>Can\'t do it today?</h2><p class="muted">Pick what fits. Each one stops today\'s reminders and keeps you from getting a red X.</p>' +
@@ -1036,7 +1156,7 @@ function openSheet(kind) {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" || kind === "month" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
 function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
@@ -1123,6 +1243,8 @@ document.addEventListener("click", function (e) {
   if (a === "chat") { chatView = true; render(); window.scrollTo(0, document.body.scrollHeight); if ((state.chat || []).some(function (m) { return m.by !== who && !(m.seen && m.seen[who]); })) act({ action: "chatseen" }); return; }
   if (a === "chatback") { chatView = false; render(); window.scrollTo(0, 0); return; }
   if (a === "chatack") return act({ action: "chatack", id: b.dataset.id }, "Acknowledged.");
+  if (a === "chatpick") { pickPhoto(); return; }
+  if (a === "photo") { if (b.src) { sheet = "photo"; document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><img class="chatimg full" src="' + b.src + '" alt="' + esc(b.alt || "Photo") + '"><button class="btn ghost" data-act="close">Close</button></div></div>'; } return; }
   if (a === "chatsend") { var ct = (document.getElementById("chattext").value || "").trim(); if (!ct) return toast("Type a message first."); chatDraft = ct; return act({ action: "chatsend", text: ct }, "Sent to everyone."); }
   if (a === "adm") {
     var aa = b.dataset.a, au = b.dataset.u, req = { action: aa };
@@ -1139,7 +1261,7 @@ document.addEventListener("click", function (e) {
   if (a === "push") return enablePush();
 });
 document.addEventListener("input", function (e) { if (e.target && e.target.id === "chattext") chatDraft = e.target.value; });
-document.addEventListener("visibilitychange", function () { if (document.hidden) return; swapPopSeen = null; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
+document.addEventListener("visibilitychange", function () { if (document.hidden) return; swapPopSeen = null; dayPopShown = false; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
 
 /* ---------- notifications (only runs once the app is connected) ---------- */
 function initPush() {
