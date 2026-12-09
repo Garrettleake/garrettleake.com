@@ -170,6 +170,11 @@ textarea{min-height:92px;resize:vertical}
 @keyframes daypop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
 @keyframes daypulse{0%,100%{box-shadow:0 0 0 0 rgba(80,120,255,.28)}50%{box-shadow:0 0 0 14px rgba(80,120,255,0)}}
 @media (prefers-reduced-motion:reduce){.daypop,.daypop .ring{animation:none}}
+.days{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.days .chip{text-align:left;border-radius:14px;display:flex;flex-direction:column;gap:1px}
+.days .chip small{font-weight:600;color:var(--muted);font-size:12px}
+.days .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.days .chip[aria-pressed=true] small{color:var(--bg);opacity:.75}
 .fixrow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left}
 .fixrow small{font-weight:600;color:var(--muted)}
 .fixopts{display:flex;flex-direction:column;gap:8px;padding:2px 0 8px 12px;border-left:3px solid var(--line);margin-left:6px}
@@ -377,7 +382,7 @@ function act(a, msg, reopen) {
   fetch(CONFIG.apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(a) })
     .then(function (r) { return r.json(); })
     .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); })
-    .catch(function (e) { busy = false; toast(e && e.message === "limit" ? "You've already used your 2 away days." : "That didn't go through. Try again."); });
+    .catch(function (e) { busy = false; toast(e && e.message === "busy" ? "Someone already has a request open. Try again once it's answered." : e && e.message === "limit" ? "You've already used your 2 away days." : "That didn't go through. Try again."); });
 }
 function turnHead(d) {
   var m = d.missed || 0;
@@ -403,7 +408,7 @@ function render() {
   else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : (state.setup && state.setup[who] && state.setup[who].checkDue ? checkScreen() : roommateScreen());
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
-  swapPopup(); dayPopup();
+  swapPopup(); tradePopup(); dayPopup();
 }
 function topBar(name) {
   var d = new Date();
@@ -568,7 +573,7 @@ function roommateScreen() {
   } else {
     h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">Your next turn is ' + nextTurn(who) + '.</p>';
   }
-  if (!p.vacationUntil && !(d.due && d.status !== "done" && d.status !== "pushed" && d.status !== "away")) h += '<button class="btn line" data-act="sheet" data-sheet="vacation">Going on vacation?</button>';
+  if (!p.vacationUntil && !(d.due && d.status !== "done" && d.status !== "pushed" && d.status !== "away")) h += '<button class="btn line" data-act="sheet" data-sheet="vacation">Going on vacation?</button>' + skipButtons();
   h += "</div>";
   if (p.alert) {
     h += '<div class="card"><h3>From Garrett in the group chat</h3><p class="quote">' + esc(p.alert.message) + "</p>";
@@ -576,7 +581,7 @@ function roommateScreen() {
       : '<button class="btn primary" data-act="read">I read it</button>';
     h += "</div>";
   }
-  return h + forgotCard() + swapTomorrowCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
+  return h + tradeCard() + forgotCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
 }
 function stuckCard() {
   if (!state.stuck || state.stuck.u !== who) return "";
@@ -597,6 +602,49 @@ function swapChoices() {
   });
 }
 function swapLink() { return swapChoices().length ? '<button class="linkbtn" data-act="sheet" data-sheet="swap" style="align-self:center;font-size:13px">Request to swap days with someone</button>' : ""; }
+var goneSel = null, backSel = null;
+function ownerOf(iso) { var x = (state.plan || []).filter(function (e) { return e.d === iso; })[0]; return x ? x.u : null; }
+function dayWho(iso) { var o = ownerOf(iso); return o === who ? "Your day" : o ? NAMES[o] + "'s day" : ""; }
+function skipButtons() {
+  if (!state || !state.mine) return "";
+  var m = state.mine, g = state.gone || [], h = "";
+  if (m.away) h += '<p class="note info">You\'re marked away for your turn on ' + fmtDate(m.away.date) + (m.away.back ? ". Back " + fmtDate(m.away.back) : "") + '.</p><button class="linkbtn" data-act="awayoff" style="align-self:flex-start">I\'ll be home after all</button>';
+  else if (m.next) h += '<button class="btn line" data-act="sheet" data-sheet="skip1">I won\'t be here for my next turn<br><small class="muted" style="font-weight:600">' + fmtDate(m.next) + "</small></button>";
+  h += '<button class="btn line" data-act="sheet" data-sheet="gone">Days I\'m gone' + (g.length ? '<br><small class="muted" style="font-weight:600">' + g.length + " day" + (g.length > 1 ? "s" : "") + " set: " + g.slice(0, 3).map(function (x) { return fmtDate(x).split(",")[1].trim(); }).join(", ") + (g.length > 3 ? "..." : "") + "</small>" : "") + "</button>";
+  return h;
+}
+function tradeCan(tr) { return !!tr && tr.status === "pending" && who !== tr.from && (tr.to === who || tr.to === "any") && !((tr.declined || {})[who]); }
+function tradeText(tr) {
+  var f = NAMES[tr.from], D = fmtDate(tr.date), R = fmtDate(tr.back);
+  if (tr.to === "any") return f + " won't be home for his robot turn on " + D + ". Can you cover it? If you accept, he takes one of your turns after he is back on " + R + ". It is optional.";
+  return f + " won't be home for his robot turn on " + D + " and asked to switch days with you. If you accept, you do the robots on " + D + " and he does them on your day, " + R + ". It is optional.";
+}
+function tradeButtons(tr) {
+  var sp = tr.to !== "any";
+  return '<button class="btn primary" data-act="tradeyes">Accept' + (sp ? ": I\'ll take " + fmtDate(tr.date) : "") + '</button><button class="btn ghost" data-act="tradeno">' + (sp ? "Keep my day" : "Decline") + "</button>" +
+    (sp && (state.offerDays || []).length ? '<button class="btn ghost" data-act="sheet" data-sheet="tradeoffer">Offer a different day</button>' : "");
+}
+function offerText(tr) { return NAMES[tr.to] + " can't do " + fmtDate(tr.date) + ", but offered to do the robots on " + fmtDate(tr.offer) + " instead. You would still take his turn on " + fmtDate(tr.back) + "."; }
+function tradeCard() {
+  var tr = state && state.trade; if (!tr) return "";
+  var ok = '<button class="btn ghost" data-act="tradeclear">OK</button>', t = tr.take ? NAMES[tr.take] : "";
+  if (tradeCan(tr)) return '<div class="card"><h3>Switch request</h3><p>' + tradeText(tr) + "</p>" + tradeButtons(tr) + "</div>";
+  if (tr.status === "counter" && who === tr.to) return '<div class="card"><p class="note info">You offered to do the robots on ' + fmtDate(tr.offer) + ". Waiting for " + NAMES[tr.from] + " to answer.</p></div>";
+  if (who !== tr.from) return "";
+  if (tr.status === "pending") return '<div class="card"><p class="note info">You asked ' + (tr.to === "any" ? "the others" : NAMES[tr.to]) + " to " + (tr.to === "any" ? "cover" : "switch for") + " your turn on " + fmtDate(tr.date) + ". Waiting for an answer.</p></div>";
+  if (tr.status === "counter") return '<div class="card"><h3>' + NAMES[tr.to] + " made an offer</h3><p>" + offerText(tr) + '</p><button class="btn primary" data-act="tradeofferyes">Accept</button><button class="btn ghost" data-act="tradeofferno">No thanks</button></div>';
+  if (tr.status === "yes") return '<div class="card"><p class="note good">' + (tr.viaOffer ? t + " does the robots on " + fmtDate(tr.offer) + " for you" : t + " takes your turn on " + fmtDate(tr.date)) + (tr.give ? ", and you take his on " + fmtDate(tr.give) : "") + ".</p>" + ok + "</div>";
+  return '<div class="card"><p class="note info">Nobody is covering your turn on ' + fmtDate(tr.date) + ". It waits until you are back on " + fmtDate(tr.back) + ".</p>" + ok + "</div>";
+}
+function tradePopup() {
+  var tr = state && state.trade;
+  if (!tr || !who || !setupDone || sheet || adminView || chatView) return;
+  var kind = tradeCan(tr) ? "tradeask" : (tr.status === "counter" && who === tr.from ? "tradeoffered" : null);
+  if (!kind) return;
+  var key = tr.at + ":" + tr.status;
+  if (store("tradepop") === key || Date.now() - (+store("tradelater") || 0) < 3600000) return;
+  store("tradepop", key); openSheet(kind);
+}
 function swapTomorrowCard() {
   if (!state || state.tomorrowOwner !== who || !swapChoices().length) return "";
   if (who === "garrett" ? state.gvac : (state.people[who] || {}).vacationUntil) return "";
@@ -748,10 +796,10 @@ function garrettHome() {
     if (gd.due) h += awayButton(gd) + swapLink();
   }
   else h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">' + NAMES[t] + " has the robots today. Your next turn is " + nextTurn("garrett") + ".</p>";
-  h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>';
+  h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>' + skipButtons();
   h += "</div>";
   if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
-  return h + forgotCard() + swapTomorrowCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
+  return h + tradeCard() + forgotCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
   var h = topBar("Admin"), mine = OWNER[new Date().getDay()] === "garrett";
@@ -871,6 +919,35 @@ function openSheet(kind) {
         return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
+  if (kind === "skip1") {
+    h = "<h2>Not here " + fmtDate(state.mine.next) + '?</h2><p class="muted">That is your next robot turn. Are you available to do it today instead?</p>' +
+      '<button class="btn primary" data-act="early">Yes, I\'ll do it today</button><button class="btn ghost" data-act="sheet" data-sheet="skip2">No, I can\'t today</button>';
+  }
+  if (kind === "skip2") {
+    var q0 = state.mine.next.split("-"), b0 = new Date(+q0[0], +q0[1] - 1, +q0[2]);
+    h = '<h2>Which day will you be back?</h2><p class="muted">Pick the first day you can do the robots. Whoever has that day is asked to switch with you. It is optional for them. If nobody switches, your turn waits until that day.</p><div class="days">';
+    for (var bi = 1; bi <= 7; bi++) { var bd = new Date(b0); bd.setDate(bd.getDate() + bi); var bk = isoDate(bd);
+      h += '<button class="chip" data-act="tradereq" data-back="' + bk + '">' + fmtDate(bk) + "<small>" + dayWho(bk) + "</small></button>"; }
+    h += "</div>";
+  }
+  if (kind === "gone") {
+    if (!goneSel) goneSel = (state.gone || []).slice();
+    var g0 = new Date();
+    h = '<h2>Days I\'m gone</h2><p class="muted">Tap every day you won\'t be home in the next two weeks. On those days you get no reminders and no red X. If one of your turns lands on a day you\'re gone, the others are asked to cover it, and if nobody can, it waits until you\'re back.' + (who === "garrett" ? "" : " Garrett is told which days you picked.") + '</p><div class="days">';
+    for (var gi = 1; gi <= 14; gi++) { var gd = new Date(g0); gd.setDate(gd.getDate() + gi); var gk = isoDate(gd);
+      h += '<button class="chip" data-act="gonetoggle" data-date="' + gk + '" aria-pressed="' + (goneSel.indexOf(gk) >= 0) + '">' + fmtDate(gk) + "<small>" + (ownerOf(gk) === who ? "Your turn" : "&nbsp;") + "</small></button>"; }
+    h += '</div><button class="btn primary" data-act="gonesave">Save' + (goneSel.length ? " " + goneSel.length + " day" + (goneSel.length > 1 ? "s" : "") : " (no days gone)") + "</button>";
+  }
+  if (kind === "tradeask") {
+    h = "<h2>" + NAMES[state.trade.from] + " won\'t be home " + fmtDate(state.trade.date) + '</h2><p class="muted">' + tradeText(state.trade) + " Either answer is totally fine.</p>" + tradeButtons(state.trade) + '<button class="linkbtn" data-act="tradelater" style="align-self:center">Remind me later</button>';
+  }
+  if (kind === "tradeoffer") {
+    h = '<h2>Offer a different day</h2><p class="muted">Pick a day you could do the robots instead of ' + fmtDate(state.trade.date) + ". " + NAMES[state.trade.from] + " would still take your turn on " + fmtDate(state.trade.back) + '. He has to accept before anything changes.</p><div class="days">' +
+      (state.offerDays || []).map(function (x) { return '<button class="chip" data-act="tradeoffer" data-date="' + x + '">' + (x === state.today ? "Today" : fmtDate(x)) + "<small>" + dayWho(x) + "</small></button>"; }).join("") + "</div>";
+  }
+  if (kind === "tradeoffered") {
+    h = "<h2>" + NAMES[state.trade.to] + ' made an offer</h2><p class="muted">' + offerText(state.trade) + '</p><button class="btn primary" data-act="tradeofferyes">Accept</button><button class="btn ghost" data-act="tradeofferno">No thanks</button>';
+  }
   if (kind === "myday") {
     var mm = d.missed || 0;
     h = '<div class="daypop' + (mm ? " late" : "") + '"><div class="ring">' + LOGO + "</div><h2>" + (mm ? "It\'s still your robot day" : "Today is your robot day") + "</h2>" +
@@ -928,7 +1005,7 @@ function openSheet(kind) {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
 function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
@@ -984,7 +1061,19 @@ document.addEventListener("click", function (e) {
   if (a === "switch") { adminView = false; who = null; pin = ""; state = null; store("who", null); store("pin", null); render(); return; }
   if (a === "pin") { pin = document.getElementById("pin").value.trim(); if (pin) { store("pin", pin); loadError = ""; render(); load(); } return; }
   if (a === "scenario") { scenario = b.dataset.sc; load(); window.scrollTo(0, 0); return; }
-  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } openSheet(b.dataset.sheet); return; }
+  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } if (b.dataset.sheet === "gone") goneSel = null; openSheet(b.dataset.sheet); return; }
+  if (a === "early") return act({ action: "early", u: who }, "Your turn is on today now.");
+  if (a === "tradereq") return act({ action: "tradereq", u: who, back: b.dataset.back }, "Request sent.");
+  if (a === "tradeyes") return act({ action: "tradeyes" }, "Thanks. The days are switched.");
+  if (a === "tradeno") return act({ action: "tradeno" }, "No problem. Your days stay the same.");
+  if (a === "tradeoffer") return act({ action: "tradeoffer", date: b.dataset.date }, "Offer sent.");
+  if (a === "tradeofferyes") return act({ action: "tradeofferyes" }, "Done. The days are switched.");
+  if (a === "tradeofferno") return act({ action: "tradeofferno" }, "OK. Your turn waits until you\'re back.");
+  if (a === "tradeclear") return act({ action: "tradeclear" });
+  if (a === "tradelater") { store("tradepop", null); store("tradelater", String(Date.now())); closeSheet(); toast("OK. It will pop up again in about an hour."); return; }
+  if (a === "awayoff") return act({ action: "awayoff", u: who }, "Got it. Your turn is back on.");
+  if (a === "gonetoggle") { var gx = goneSel.indexOf(b.dataset.date); if (gx >= 0) goneSel.splice(gx, 1); else goneSel.push(b.dataset.date); openSheet("gone"); return; }
+  if (a === "gonesave") { var gs = goneSel.slice(); goneSel = null; return act({ action: "gone", u: who, dates: gs }, gs.length ? "Saved your away days." : "Cleared your away days."); }
   if (a === "fixopen") { fixOpen = fixOpen === b.dataset.date ? null : b.dataset.date; openSheet("didit"); return; }
   if (a === "setday") return act({ action: "setday", u: fixUser || who, date: b.dataset.date, s: b.dataset.s }, "Changed to " + FIXLAB[b.dataset.s].toLowerCase() + ".", "didit");
   if (a === "settime") { document.getElementById("when").value = b.dataset.t; return; }
