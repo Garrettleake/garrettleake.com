@@ -170,6 +170,11 @@ textarea{min-height:92px;resize:vertical}
 @keyframes daypop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
 @keyframes daypulse{0%,100%{box-shadow:0 0 0 0 rgba(80,120,255,.28)}50%{box-shadow:0 0 0 14px rgba(80,120,255,0)}}
 @media (prefers-reduced-motion:reduce){.daypop,.daypop .ring{animation:none}}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{border-radius:14px;padding:10px 4px;text-align:center;display:flex;flex-direction:column;gap:1px;background:var(--line)}
+.stat b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.stat span{font-size:12px;font-weight:700}
+.stat.ok{background:var(--good-soft);color:var(--good)}.stat.bad{background:var(--bad-soft);color:var(--bad)}.stat.push{background:var(--warn-soft);color:var(--warn)}.stat.away{color:var(--muted)}
+.statcard{gap:10px}
 .days{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .days .chip{text-align:left;border-radius:14px;display:flex;flex-direction:column;gap:1px}
 .days .chip small{font-weight:600;color:var(--muted);font-size:12px}
@@ -195,6 +200,7 @@ var NAMES = { garrett: "Garrett", brandon: "Brandon", shawn: "Shawn" };
 var OWNER = { 0: "garrett", 1: "garrett", 2: "brandon", 3: "shawn", 4: "brandon", 5: "shawn", 6: "garrett" };
 var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 var DAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 var who = store("who") || null;
@@ -547,7 +553,7 @@ function confirmNotif() {
 
 function roommateScreen() {
   var p = state.people[who], o = state.people[other(who)], d = p.duty, h = topBar(NAMES[who]);
-  h += stuckCard() + gvacNote() + swapCard();
+  h += statsCard() + stuckCard() + gvacNote() + swapCard();
   h += '<div class="card focus">';
   if (p.vacationUntil) {
     h += '<span class="pill info">On vacation</span><h2>Reminders are paused</h2><p class="muted">You\'re off robot duty until ' + fmtDate(p.vacationUntil) + '. Garrett is covering your days.</p><button class="btn ghost" data-act="back">I\'m back early</button>';
@@ -581,7 +587,7 @@ function roommateScreen() {
       : '<button class="btn primary" data-act="read">I read it</button>';
     h += "</div>";
   }
-  return h + tradeCard() + forgotCard() + weekCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
+  return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
 }
 function stuckCard() {
   if (!state.stuck || state.stuck.u !== who) return "";
@@ -612,6 +618,29 @@ function skipButtons() {
   else if (m.next) h += '<button class="btn line" data-act="sheet" data-sheet="skip1">I won\'t be here for my next turn<br><small class="muted" style="font-weight:600">' + fmtDate(m.next) + "</small></button>";
   h += '<button class="btn line" data-act="sheet" data-sheet="gone">Days I\'m gone' + (g.length ? '<br><small class="muted" style="font-weight:600">' + g.length + " day" + (g.length > 1 ? "s" : "") + " set: " + g.slice(0, 3).map(function (x) { return fmtDate(x).split(",")[1].trim(); }).join(", ") + (g.length > 3 ? "..." : "") + "</small>" : "") + "</button>";
   return h;
+}
+function statsTiles(o) {
+  var t = function (cls, n, lab) { return '<div class="stat ' + cls + '"><b>' + n + "</b><span>" + lab + "</span></div>"; };
+  return '<div class="stats">' + t("ok", o.done, "Done") + t("push", o.moved, "Moved") + t("away", o.away, "Not home") + t("bad", o.missed, "Missed") + "</div>";
+}
+function statsCard() {
+  var st = state && state.stats; if (!st || !st.people || !st.people[who]) return "";
+  var q = st.start.split("-"), first = +q[2] === 1;
+  return '<div class="card statcard"><p class="small muted" style="margin:0"><b style="color:var(--ink)">Your ' + MONTHS_LONG[+q[1] - 1] + "</b> " + (first ? "so far" : "since " + fmtDate(st.start).split(",")[1].trim()) + ". Resets on the 1st.</p>" + statsTiles(st.people[who]) + "</div>";
+}
+function statsAll() {
+  var st = state && state.stats; if (!st || !st.people) return "";
+  return '<div class="card"><h3>Everyone this month</h3>' + ["brandon", "shawn", "garrett"].map(function (u) { return '<p class="small" style="margin:6px 0 -4px"><b>' + NAMES[u] + "</b></p>" + statsTiles(st.people[u]); }).join("") + "</div>";
+}
+function rewardCard() {
+  var rw = state && state.reward; if (!rw || !rw.people || (state.today || "") > rw.end) return who === "garrett" ? statsAll() : "";
+  var endTxt = fmtDate(rw.end).split(",")[1].trim(), line = function (u, label) {
+    var n = (rw.people[u].missed || []).length;
+    return '<p style="margin:0;display:flex;justify-content:space-between;gap:10px"><b>' + label + '</b><span class="pill ' + (n ? "bad" : "good") + '">' + (n ? n + " missed, out" : "0 missed, still in") + "</span></p>";
+  };
+  var h = '<div class="card" style="border:2px solid var(--bad)"><h3>\uD83C\uDFC6 Missed Day Reward</h3><p class="small muted">$50 cash for anyone with 0 missed days from ' + fmtDate(rw.start).split(",")[1].trim() + " through " + endTxt + ". Moved and not-home days don\'t count against you. Red X days do.</p>";
+  if (who === "garrett") h += line("brandon", "Brandon") + line("shawn", "Shawn"); else if (rw.people[who]) h += line(who, "You");
+  return h + "</div>" + (who === "garrett" ? statsAll() : "");
 }
 function tradeCan(tr) { return !!tr && tr.status === "pending" && who !== tr.from && (tr.to === who || tr.to === "any") && !((tr.declined || {})[who]); }
 function tradeText(tr) {
@@ -775,7 +804,7 @@ function statusOf(u) {
 }
 function adminButton() { return '<button class="btn danger sm" data-act="sheet" data-sheet="admin">Access admin panel</button>'; }
 function garrettHome() {
-  var t = OWNER[new Date().getDay()], h = topBar("Garrett");
+  var t = OWNER[new Date().getDay()], h = topBar("Garrett") + statsCard();
   var gd = (state.people.garrett || {}).duty || {};
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
   h += missedNotices() + swapCard();
@@ -799,7 +828,7 @@ function garrettHome() {
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>' + skipButtons();
   h += "</div>";
   if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
-  return h + tradeCard() + forgotCard() + weekCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
+  return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
   var h = topBar("Admin"), mine = OWNER[new Date().getDay()] === "garrett";
@@ -874,7 +903,7 @@ function weekCard() {
         return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : x.r === "push" ? '<i class="mk push">' + ARW + "</i>" : x.r === "away" ? '<i class="mk away">' + AWY + "</i>" : "") + "</span>";
       }).join("") + "</span></div>";
   });
-  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + (any ? '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk bad inl">' + CRS + "</i> Not done</span>" : "") + (anyPush ? '<span><i class="mk push inl">' + ARW + "</i> Moved</span>" : "") + (anyAway ? '<span><i class="mk away inl">' + AWY + "</i> Not home</span>" : "") + "</div></div>";
+  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk push inl">' + ARW + '</i> Moved</span><span><i class="mk away inl">' + AWY + '</i> Not home</span><span><i class="mk bad inl">' + CRS + "</i> Missed</span></div></div>";
 }
 function pushCard() {
   var h = '<div class="card"><h3>Notifications</h3>';
