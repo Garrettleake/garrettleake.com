@@ -172,13 +172,13 @@ textarea{min-height:92px;resize:vertical}
 @keyframes daypop{from{transform:translateY(24px) scale(.96);opacity:0}to{transform:none;opacity:1}}
 @keyframes daypulse{0%,100%{box-shadow:0 0 0 0 rgba(80,120,255,.28)}50%{box-shadow:0 0 0 14px rgba(80,120,255,0)}}
 @media (prefers-reduced-motion:reduce){.daypop,.daypop .ring{animation:none}}
-.missbtn{display:flex;align-items:center;gap:6px;border-radius:999px;padding:7px 12px;font-weight:800;font-size:14px;background:var(--good-soft);color:var(--good);font-variant-numeric:tabular-nums}
+.missbtn{display:flex;align-items:center;gap:6px;border-radius:14px;padding:5px 10px;font-weight:800;font-size:14px;line-height:1.05;flex:none;background:var(--good-soft);color:var(--good);font-variant-numeric:tabular-nums}
 .missbtn.warn{background:var(--warn-soft);color:var(--warn)}.missbtn.bad{background:var(--bad-soft);color:var(--bad)}
-.missbtn small{font-weight:700;font-size:11px;opacity:.85}
+.missbtn span{display:flex;flex-direction:column;align-items:flex-start}.missbtn small{font-weight:700;font-size:10px;opacity:.85}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal .hd{text-align:center;font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.04em;padding-bottom:2px}
 .cell{min-height:58px;border-radius:12px;background:var(--bg);padding:4px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:4px}
-.cell.off{background:transparent;opacity:.35}.cell.today{outline:2px solid var(--accent);outline-offset:-2px}
+.cell{border:0;font:inherit;color:inherit;cursor:pointer;width:100%}.cell.today{outline:2px solid var(--accent);outline-offset:-2px}.cell.sel{background:var(--accent-soft);outline:2px solid var(--accent);outline-offset:-2px}
 .cell .n{font-size:11px;font-weight:700;color:var(--muted);align-self:flex-start;padding-left:4px}
 .cell .bs{display:flex;gap:3px;justify-content:center;flex-wrap:wrap}
 .cb{position:relative;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:var(--surface);color:var(--ink);border:1.5px solid var(--line)}
@@ -713,29 +713,59 @@ var MK = {
 var MKWORD = { d: "done", m: "missed", p: "moved", a: "not home", t: "turn today" };
 function missButton() {
   var c = state && state.cleaner; if (!c || !who || adminView || chatView) return "";
-  return '<button class="missbtn' + (c.over ? " bad" : c.total >= 10 ? " warn" : "") + '" data-act="sheet" data-sheet="month" aria-label="' + c.total + " of " + c.limit + ' missed days this month. Open the month calendar">' + c.total + "/" + c.limit + " <small>missed</small></button>";
+  return '<button class="missbtn' + (c.over ? " bad" : c.total >= 10 ? " warn" : "") + '" data-act="sheet" data-sheet="month" aria-label="' + c.total + " of " + c.limit + ' missed days this month. Open the calendar">' + ICON_CAL + "<span>" + c.total + "/" + c.limit + "<small>missed</small></span></button>";
+}
+var calYm = null, calSel = null;
+var ICON_CAL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+function calMonths() { var m = state.month, l = Object.keys(m.cal || {}); if (l.indexOf(m.ym) < 0) l.push(m.ym); return l.sort(); }
+function calDay(ym, n) {
+  var m = state.month, e = {}, cm = (m.cal || {})[ym] || {};
+  ["brandon", "shawn", "garrett"].forEach(function (u) { if (cm[u] && cm[u][String(n)]) e[u] = cm[u][String(n)]; });
+  if (ym === m.ym && n === +m.today.slice(8)) for (var u in (m.live || {})) e[u] = m.live[u];
+  return e;
 }
 function monthSheet() {
-  var m = state.month, c = state.cleaner, q = m.ym.split("-"), y = +q[0], mo = +q[1] - 1, last = new Date(y, mo + 1, 0).getDate();
+  var m = state.month, c = state.cleaner, months = calMonths();
+  if (!calYm || months.indexOf(calYm) < 0) calYm = m.ym;
+  var cur = calYm === m.ym, q = calYm.split("-"), y = +q[0], mo = +q[1] - 1, last = new Date(y, mo + 1, 0).getDate(), mi = months.indexOf(calYm);
   var col = c.over ? "var(--bad)" : c.total >= 10 ? "var(--warn)" : "var(--good)", pct = Math.min(100, Math.round(c.total / (c.limit + 1) * 100));
-  var h = "<h2>" + MONTHS_LONG[mo] + " " + y + '</h2><p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
-    '<div style="height:10px;flex:none;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div><div class="cal">' +
-    ["M", "T", "W", "T", "F", "S", "S"].map(function (x) { return '<div class="hd">' + x + "</div>"; }).join("");
+  var nav = function (ym, lab) { return ym ? '<button class="btn ghost" data-act="calnav" data-ym="' + ym + '" style="width:auto;padding:8px 14px" aria-label="' + lab + '">' + (lab === "Earlier month" ? "\u2039" : "\u203A") + "</button>" : '<span style="width:44px"></span>'; };
+  var h = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' + nav(months[mi - 1], "Earlier month") + '<h2 style="margin:0;text-align:center">' + MONTHS_LONG[mo] + " " + y + "</h2>" + nav(months[mi + 1], "Later month") + "</div>";
+  if (cur) h += '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
+    '<div style="height:10px;flex:none;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div>';
+  h += '<p class="small muted" style="margin:0">Tap a day to see the details.</p><div class="cal">' + ["M", "T", "W", "T", "F", "S", "S"].map(function (x) { return '<div class="hd">' + x + "</div>"; }).join("");
   var lead = (new Date(y, mo, 1).getDay() + 6) % 7;
   for (var i = 0; i < lead; i++) h += "<div></div>";
   for (var n = 1; n <= last; n++) {
-    var iso = m.ym + "-" + pad(n), e = m.days[String(n)], list = [], dow = new Date(y, mo, n).getDay();
-    if (e) ["brandon", "shawn", "garrett"].forEach(function (u) { if (e[u]) list.push({ u: u, c: e[u] }); });
-    else if (iso >= m.today) { var ow = ownerOf(iso) || OWNER[dow]; if (ow) list.push({ u: ow, c: "t", soon: 1 }); }
-    h += '<div class="cell' + (iso < m.start ? " off" : "") + (iso === m.today ? " today" : "") + '"><span class="n">' + n + '</span><div class="bs n' + list.length + '">' +
-      list.map(function (x) { return '<span class="cb' + (x.u === who ? " me" : "") + (x.soon ? " soon" : "") + '" title="' + NAMES[x.u] + ", " + (x.soon ? "upcoming" : MKWORD[x.c]) + '">' + NAMES[x.u].charAt(0) + (MK[x.c] || "") + "</span>"; }).join("") + "</div></div>";
+    var iso = calYm + "-" + pad(n), e = calDay(calYm, n), list = [], dow = new Date(y, mo, n).getDay();
+    ["brandon", "shawn", "garrett"].forEach(function (u) { if (e[u]) list.push({ u: u, c: e[u] }); });
+    if (!list.length && iso >= m.today) { var ow = ownerOf(iso) || OWNER[dow]; if (ow) list.push({ u: ow, c: "t", soon: 1 }); }
+    h += '<button class="cell' + (iso === m.today ? " today" : "") + (calSel === iso ? " sel" : "") + '" data-act="calday" data-date="' + iso + '" aria-label="' + fmtDate(iso) + '"><span class="n">' + n + '</span><div class="bs n' + list.length + '">' +
+      list.map(function (x) { return '<span class="cb' + (x.u === who ? " me" : "") + (x.soon ? " soon" : "") + '">' + NAMES[x.u].charAt(0) + (MK[x.c] || "") + "</span>"; }).join("") + "</div></button>";
   }
-  h += '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span><span>' + MK.d.replace("mk ok", "mk ok inl") + " Done</span><span>" + MK.p.replace("mk push", "mk push inl") + " Moved</span><span>" + MK.a.replace("mk away", "mk away inl") + " Not home</span><span>" + MK.m.replace("mk bad", "mk bad inl") + " Missed</span></div>";
-  h += '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed + " missed"; }).join(" \u00b7 ") + "</p>";
-  h += '<p class="small" style="margin:0">' + cleanerRuleText(c) + "</p>";
+  h += "</div>";
+  if (calSel && calSel.slice(0, 7) === calYm) h += calDetail(calSel);
+  h += '<div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span><span>' + MK.d.replace("mk ok", "mk ok inl") + " Done</span><span>" + MK.p.replace("mk push", "mk push inl") + " Moved</span><span>" + MK.a.replace("mk away", "mk away inl") + " Not home</span><span>" + MK.m.replace("mk bad", "mk bad inl") + " Missed</span></div>";
+  if (cur) {
+    h += '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed + " missed"; }).join(" \u00b7 ") + "</p>";
+    if (c.start > calYm + "-01") h += '<p class="small muted" style="margin:0">The cleaner rule count started ' + fmtDate(c.start).split(",")[1].trim() + ". Earlier days are shown for the record but are not counted.</p>";
+    h += '<p class="small" style="margin:0">' + cleanerRuleText(c) + "</p>";
+  } else h += '<p class="small muted" style="margin:0">An earlier month, shown for the record. It is not part of this month\'s count.</p>';
   var pv = state.cleanerPrev;
-  if (pv) h += '<p class="note ' + (pv.over ? "warn" : "good") + '">Last month (' + MONTHS_LONG[+pv.ym.split("-")[1] - 1] + "): " + pv.total + " of " + pv.limit + " missed days. " + (pv.over ? "Over the limit, so cleaners are being hired." : "Under the limit.") + "</p>";
+  if (pv && cur) h += '<p class="note ' + (pv.over ? "warn" : "good") + '">Last month (' + MONTHS_LONG[+pv.ym.split("-")[1] - 1] + "): " + pv.total + " of " + pv.limit + " missed days. " + (pv.over ? "Over the limit, so cleaners are being hired." : "Under the limit.") + "</p>";
   return h;
+}
+function calDetail(iso) {
+  var m = state.month, n = +iso.slice(8), e = calDay(iso.slice(0, 7), n), q = iso.split("-"), dow = new Date(+q[0], +q[1] - 1, n).getDay();
+  var sched = OWNER[dow], ow = iso > m.today ? (ownerOf(iso) || sched) : sched, WORD = { d: "Done", m: "Missed", p: "Moved to the next day", a: "Not home", c: "Cleared by Garrett", t: "Turn is open, not done yet" };
+  var h = '<div class="card" style="border:2px solid var(--accent);gap:8px"><h3 style="margin:0">' + DAYS_LONG[dow] + ", " + MONTHS_LONG[+q[1] - 1] + " " + n + (iso === m.today ? " \u00b7 today" : "") + "</h3>";
+  h += '<p class="small" style="margin:0">' + (iso > m.today ? "Whose turn: <b>" + NAMES[ow] + "</b>" + (ow !== sched ? " (swapped, normally " + NAMES[sched] + "\'s day)" : "") : "Normally <b>" + NAMES[sched] + "\'s</b> day") + "</p>";
+  var rows = ["brandon", "shawn", "garrett"].filter(function (u) { return e[u]; });
+  if (rows.length) rows.forEach(function (u) {
+    h += '<p style="margin:0;display:flex;justify-content:space-between;gap:10px"><b>' + NAMES[u] + (u !== sched ? ' <span class="small muted" style="font-weight:600">(carried over or covering)</span>' : "") + '</b><span class="pill ' + (e[u] === "d" ? "good" : e[u] === "m" ? "bad" : e[u] === "p" ? "warn" : "plain") + '">' + WORD[e[u]] + "</span></p>";
+  });
+  else h += '<p class="small muted" style="margin:0">' + (iso > m.today ? "Coming up. Nothing recorded yet." : iso === m.today ? "Nothing recorded yet today." : "Nothing on record for this day.") + "</p>";
+  return h + "</div>";
 }
 function cleanerRuleText(c) {
   var q = c.start.split("-"), first = +q[2] === 1;
@@ -1015,7 +1045,7 @@ function weekCard() {
         return '<span class="who' + (x.r ? " " + x.r : "") + (x.u === who ? " mine" : "") + '" title="' + lab + '" aria-label="' + lab + '">' + NAMES[x.u][0] + (x.r === "ok" ? '<i class="mk ok">' + CHK + "</i>" : x.r === "bad" ? '<i class="mk bad">' + CRS + "</i>" : x.r === "push" ? '<i class="mk push">' + ARW + "</i>" : x.r === "away" ? '<i class="mk away">' + AWY + "</i>" : "") + "</span>";
       }).join("") + "</span></div>";
   });
-  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk push inl">' + ARW + '</i> Moved</span><span><i class="mk away inl">' + AWY + '</i> Not home</span><span><i class="mk bad inl">' + CRS + "</i> Missed</span></div></div>";
+  return h + '</div><div class="legend"><span>B Brandon</span><span>S Shawn</span><span>G Garrett</span>' + '<span><i class="mk ok inl">' + CHK + '</i> Done</span><span><i class="mk push inl">' + ARW + '</i> Moved</span><span><i class="mk away inl">' + AWY + '</i> Not home</span><span><i class="mk bad inl">' + CRS + "</i> Missed</span></div>" + (state && state.month && state.cleaner ? '<button class="btn ghost" data-act="sheet" data-sheet="month">' + ICON_CAL + " Open the calendar</button>" : "") + "</div>";
 }
 function pushCard() {
   var h = '<div class="card"><h3>Notifications</h3>';
@@ -1060,7 +1090,7 @@ function openSheet(kind) {
         return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
-  if (kind === "month") { if (!state.month || !state.cleaner) return; h = monthSheet(); }
+  if (kind === "month") { if (!state.month || !state.cleaner) return; var keepTop = (document.querySelector("#overlay .sheet") || {}).scrollTop || 0; h = monthSheet(); setTimeout(function () { var sh = document.querySelector("#overlay .sheet"); if (sh && sheet === "month") sh.scrollTop = keepTop; }, 0); }
   if (kind === "cant") {
     var opt = function (sh, t, sub) { return '<button class="btn ghost" data-act="sheet" data-sheet="' + sh + '" style="flex-direction:column;align-items:flex-start;text-align:left;gap:2px">' + t + '<small class="muted" style="font-weight:600">' + sub + "</small></button>"; };
     h = '<h2>Can\'t do it today?</h2><p class="muted">Pick what fits. Each one stops today\'s reminders and keeps you from getting a red X.</p>' +
@@ -1212,7 +1242,7 @@ document.addEventListener("click", function (e) {
   if (a === "switch") { adminView = false; who = null; pin = ""; state = null; store("who", null); store("pin", null); render(); return; }
   if (a === "pin") { pin = document.getElementById("pin").value.trim(); if (pin) { store("pin", pin); loadError = ""; render(); load(); } return; }
   if (a === "scenario") { scenario = b.dataset.sc; load(); window.scrollTo(0, 0); return; }
-  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } if (b.dataset.sheet === "gone") goneSel = null; openSheet(b.dataset.sheet); return; }
+  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } if (b.dataset.sheet === "gone") goneSel = null; if (b.dataset.sheet === "month") { calYm = null; calSel = null; } openSheet(b.dataset.sheet); return; }
   if (a === "early") return act({ action: "early", u: who }, "Your turn is on today now.");
   if (a === "tradereq") return act({ action: "tradereq", u: who, back: b.dataset.back }, "Request sent.");
   if (a === "tradeyes") return act({ action: "tradeyes" }, "Thanks. The days are switched.");
@@ -1244,6 +1274,8 @@ document.addEventListener("click", function (e) {
   if (a === "chatback") { chatView = false; render(); window.scrollTo(0, 0); return; }
   if (a === "chatack") return act({ action: "chatack", id: b.dataset.id }, "Acknowledged.");
   if (a === "chatpick") { pickPhoto(); return; }
+  if (a === "calday") { calSel = calSel === b.dataset.date ? null : b.dataset.date; openSheet("month"); return; }
+  if (a === "calnav") { calYm = b.dataset.ym; calSel = null; openSheet("month"); return; }
   if (a === "photo") { if (b.src) { sheet = "photo"; document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><img class="chatimg full" src="' + b.src + '" alt="' + esc(b.alt || "Photo") + '"><button class="btn ghost" data-act="close">Close</button></div></div>'; } return; }
   if (a === "chatsend") { var ct = (document.getElementById("chattext").value || "").trim(); if (!ct) return toast("Type a message first."); chatDraft = ct; return act({ action: "chatsend", text: ct }, "Sent to everyone."); }
   if (a === "adm") {
