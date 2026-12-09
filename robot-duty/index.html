@@ -625,16 +625,7 @@ function statsAll() {
   var st = state && state.stats; if (!st || !st.people) return "";
   return '<div class="card"><h3>Everyone this month</h3>' + ["brandon", "shawn", "garrett"].map(function (u) { return '<p class="small" style="margin:6px 0 -4px"><b>' + NAMES[u] + "</b></p>" + statsTiles(st.people[u]); }).join("") + "</div>";
 }
-function rewardCard() {
-  var rw = state && state.reward; if (!rw || !rw.people || (state.today || "") > rw.end) return who === "garrett" ? statsAll() : "";
-  var endTxt = fmtDate(rw.end).split(",")[1].trim(), line = function (u, label) {
-    var n = (rw.people[u].missed || []).length;
-    return '<p style="margin:0;display:flex;justify-content:space-between;gap:10px"><b>' + label + '</b><span class="pill ' + (n ? "bad" : "good") + '">' + (n ? n + " missed, out" : "0 missed, still in") + "</span></p>";
-  };
-  var h = '<div class="card" style="border:2px solid var(--bad)"><h3>\uD83C\uDFC6 Missed Day Reward</h3><p class="small muted">$50 cash for anyone with 0 missed days from ' + fmtDate(rw.start).split(",")[1].trim() + " through " + endTxt + ". Moved and not-home days don\'t count against you. Red X days do.</p>";
-  if (who === "garrett") h += line("brandon", "Brandon") + line("shawn", "Shawn"); else if (rw.people[who]) h += line(who, "You");
-  return h + "</div>" + (who === "garrett" ? statsAll() : "");
-}
+function rewardCard() { return who === "garrett" ? statsAll() : ""; }
 function tradeCan(tr) { return !!tr && tr.status === "pending" && who !== tr.from && (tr.to === who || tr.to === "any") && !((tr.declined || {})[who]); }
 function tradeText(tr) {
   var f = NAMES[tr.from], D = fmtDate(tr.date), R = fmtDate(tr.back);
