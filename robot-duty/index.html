@@ -457,7 +457,7 @@ function load() {
   if (DEMO) { if (who && setupDone) demoSetup[who].lastOpenAt = Date.now(); state = demoState(scenario); render(); return; }
   fetch(CONFIG.apiUrl + "?u=" + encodeURIComponent(who) + "&pin=" + encodeURIComponent(pin))
     .then(function (r) { return r.json(); })
-    .then(function (s) { if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); })
+    .then(function (s) { if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); if (peek) startPeek(peek, true); })
     .catch(function (e) { loadError = "Couldn't load. Check your connection and pull down to try again."; if (/pin/i.test(e.message)) { pin = ""; store("pin", null); loadError = "That PIN didn't work."; if (adminView) { adminView = false; toast(loadError); } } render(); });
 }
 function act(a, msg, reopen) {
@@ -470,7 +470,7 @@ function act(a, msg, reopen) {
     .catch(function (e) { busy = false; toast(e && e.message === "busy" ? "Someone already has a request open. Try again once it's answered." : "That didn't go through. Try again."); });
 }
 function pushCard() {
-  if (DEMO || !push.ready || push.on) return "";
+  if (DEMO || peek || !push.ready || push.on) return "";
   return '<div class="card" style="border:2px solid var(--warn)"><h3>Notifications are off on this phone</h3><p class="small">You won\'t get robot reminders here until they are turned on.</p><button class="btn primary" data-act="pushon">Turn on notifications</button><p class="small muted" style="margin:0">If nothing happens, open the iPhone Settings app, tap Notifications, find Robot Duty and allow them. Then close and reopen this app.</p></div>';
 }
 function turnHead(d) {
@@ -491,11 +491,24 @@ function render() {
   if (!setupDone) h = setupScreen();
   else if (!who) h = pickScreen();
   else if (!state) h = '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card"><p class="muted">' + (loadError ? esc(loadError) : "Loading...") + "</p></div>";
+  else if (peek && peekState && who === "garrett") { var _w = who, _s = state; who = peek; state = peekState; try { h = peekBar() + roommateScreen(); } finally { who = _w; state = _s; } }
   else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : roommateScreen();
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
   loadPhotos();
-  swapPopup(); tradePopup(); dayPopup();
+  if (!peek) { swapPopup(); tradePopup(); dayPopup(); }
+}
+var peek = null, peekState = null;
+function peekBar() {
+  return '<div style="position:sticky;top:0;z-index:5;background:#b45309;color:#fff;border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;align-items:center;gap:10px;justify-content:space-between"><span style="font-weight:700">Viewing as ' + esc(NAMES[peek]) + ' (view only)</span><button class="btn sm" data-act="peekoff" style="background:#fff;color:#111;width:auto">Back to my screen</button></div>';
+}
+function startPeek(u, quiet) {
+  if (DEMO) { toast("View as is not available in the demo."); return; }
+  if (!quiet) toast("Loading " + NAMES[u] + "'s screen...");
+  fetch(CONFIG.apiUrl + "?u=" + encodeURIComponent(u) + "&peek=1")
+    .then(function (r) { return r.json(); })
+    .then(function (s) { if (s.error) throw new Error(s.error); if (quiet && peek !== u) return; peek = u; peekState = s; sheet = null; render(); window.scrollTo(0, 0); })
+    .catch(function () { if (!quiet) toast("Couldn't load that screen. Try again."); });
 }
 function topBar(name) {
   var d = new Date();
@@ -979,6 +992,7 @@ function adminScreen() {
   var ro = who !== "garrett";
   h += '<button class="btn line" data-act="adminback">Close admin panel</button>';
   if (ro) h += '<p class="note info">View only. You can see everything here, but only Garrett can send alerts or change things.</p>';
+  else h += '<div class="card"><h3>View as</h3><p class="small muted">See exactly what their screen shows right now. It is view only and does not count as them opening the app.</p><div style="display:flex;gap:8px"><button class="btn line" data-act="peek" data-u="brandon">View as Brandon</button><button class="btn line" data-act="peek" data-u="shawn">View as Shawn</button></div></div>';
   var mark = h.length;
   ["brandon", "shawn"].forEach(function (u) {
     var s = (state.setup || {})[u] || {};
@@ -1202,6 +1216,9 @@ function toast(t) {
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
   var a = b.dataset.act;
+  if (a === "peekoff") { peek = null; peekState = null; render(); return; }
+  if (a === "peek") { startPeek(b.dataset.u); return; }
+  if (peek) return toast("View only. Tap Back to my screen to make changes.");
   if (a === "close") { if (e.target === b) closeSheet(); return; }
   if (a === "pick") { who = b.dataset.u; store("who", who); state = null; var first = !setupDone; if (first) { setupDone = true; store("setup", "done"); } render(); load(); if (window.OneSignal && OneSignal.login) OneSignal.login(who);
     if (first) { markSetup("both"); if (DEMO) render(); window.scrollTo(0, 0); toast("You're all set, " + NAMES[who] + "."); } return; }
