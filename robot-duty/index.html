@@ -455,10 +455,11 @@ function demoAct(a) {
 /* ---------- talking to the server ---------- */
 function load() {
   if (DEMO) { if (who && setupDone) demoSetup[who].lastOpenAt = Date.now(); state = demoState(scenario); render(); return; }
-  fetch(CONFIG.apiUrl + "?u=" + encodeURIComponent(who) + "&pin=" + encodeURIComponent(pin))
+  var tryNo = arguments[0] || 0, ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null;
+  fetch(CONFIG.apiUrl + "?u=" + encodeURIComponent(who) + "&pin=" + encodeURIComponent(pin), ctl ? { signal: ctl.signal } : undefined)
     .then(function (r) { return r.json(); })
-    .then(function (s) { if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); if (peek) startPeek(peek, true); })
-    .catch(function (e) { loadError = "Couldn't load. Check your connection and pull down to try again."; if (/pin/i.test(e.message)) { pin = ""; store("pin", null); loadError = "That PIN didn't work."; if (adminView) { adminView = false; toast(loadError); } } render(); });
+    .then(function (s) { clearTimeout(tm); if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); if (peek) startPeek(peek, true); })
+    .catch(function (e) { clearTimeout(tm); if (!/pin/i.test((e && e.message) || "") && tryNo < 2) { setTimeout(function () { load(tryNo + 1); }, 1500 * (tryNo + 1)); return; } loadError = "Couldn't load. Check your connection and pull down to try again."; if (/pin/i.test(e.message)) { pin = ""; store("pin", null); loadError = "That PIN didn't work."; if (adminView) { adminView = false; toast(loadError); } } render(); });
 }
 function act(a, msg, reopen) {
   if (busy) return; a.by = who; a.pin = pin;
