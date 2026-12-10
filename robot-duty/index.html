@@ -469,6 +469,10 @@ function act(a, msg, reopen) {
     .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); })
     .catch(function (e) { busy = false; toast(e && e.message === "busy" ? "Someone already has a request open. Try again once it's answered." : "That didn't go through. Try again."); });
 }
+function pushCard() {
+  if (DEMO || !push.ready || push.on) return "";
+  return '<div class="card" style="border:2px solid var(--warn)"><h3>Notifications are off on this phone</h3><p class="small">You won\'t get robot reminders here until they are turned on.</p><button class="btn primary" data-act="pushon">Turn on notifications</button><p class="small muted" style="margin:0">If nothing happens, open the iPhone Settings app, tap Notifications, find Robot Duty and allow them. Then close and reopen this app.</p></div>';
+}
 function turnHead(d) {
   var m = d.missed || 0;
   if (!m) return '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
@@ -487,7 +491,7 @@ function render() {
   if (!setupDone) h = setupScreen();
   else if (!who) h = pickScreen();
   else if (!state) h = '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card"><p class="muted">' + (loadError ? esc(loadError) : "Loading...") + "</p></div>";
-  else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : (state.setup && state.setup[who] && state.setup[who].checkDue ? checkScreen() : roommateScreen());
+  else h = chatView ? chatScreen() : adminView ? adminScreen() : who === "garrett" ? garrettHome() : roommateScreen();
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
   loadPhotos();
@@ -630,7 +634,7 @@ function confirmNotif() {
 
 function roommateScreen() {
   var p = state.people[who], o = state.people[other(who)], d = p.duty, h = topBar(NAMES[who]);
-  h += statsCard() + stuckCard() + gvacNote() + swapCard();
+  h += pushCard() + statsCard() + stuckCard() + gvacNote() + swapCard();
   h += '<div class="card focus">';
   if (p.vacationUntil) {
     h += '<span class="pill info">On vacation</span><h2>Reminders are paused</h2><p class="muted">You\'re off robot duty until ' + fmtDate(p.vacationUntil) + '. Garrett is covering your days.</p><button class="btn ghost" data-act="back">I\'m back early</button>';
@@ -857,7 +861,6 @@ function swapCard() {
 var dayPopShown = false;
 function dayPopup() {
   if (!who || !setupDone || sheet || !state || adminView || chatView) return;
-  if (who !== "garrett" && state.setup && state.setup[who] && state.setup[who].checkDue) return;
   var p = state.people[who], d = p && p.duty;
   if (!d || !d.due || d.status !== "pending" || p.vacationUntil || p.cleared || (who === "garrett" && state.gvac)) return;
   // Shows every time the app is opened while the turn is still waiting, until he does something about it
@@ -869,7 +872,6 @@ function dayPopup() {
 function swapPopup() {
   var sw = state && state.swap;
   if (!who || !setupDone || sheet || !swapCanAnswer(sw)) return;
-  if (who !== "garrett" && state.setup && state.setup[who] && state.setup[who].checkDue) return;
   if ((sw.later || {})[who] > Date.now() || swapPopSeen === sw.at) return;
   openSheet("swapask");
 }
@@ -950,7 +952,7 @@ function statusOf(u) {
 }
 function adminButton() { return '<button class="btn danger sm" data-act="sheet" data-sheet="admin">Access admin panel</button>'; }
 function garrettHome() {
-  var t = OWNER[new Date().getDay()], h = topBar("Garrett") + statsCard();
+  var t = OWNER[new Date().getDay()], h = topBar("Garrett") + pushCard() + statsCard();
   var gd = (state.people.garrett || {}).duty || {};
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
   h += missedNotices() + swapCard();
@@ -1274,6 +1276,7 @@ document.addEventListener("click", function (e) {
   if (a === "chatback") { chatView = false; render(); window.scrollTo(0, 0); return; }
   if (a === "chatack") return act({ action: "chatack", id: b.dataset.id }, "Acknowledged.");
   if (a === "chatpick") { pickPhoto(); return; }
+  if (a === "pushon") { var pp = enablePush(); if (pp) pp.then(function () { if (window.OneSignal && OneSignal.login && who) OneSignal.login(who); if (window.OneSignal && OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optIn) OneSignal.User.PushSubscription.optIn(); push.on = !!(OneSignal.Notifications.permission); render(); }); return; }
   if (a === "calday") { calSel = calSel === b.dataset.date ? null : b.dataset.date; openSheet("month"); return; }
   if (a === "calnav") { calYm = b.dataset.ym; calSel = null; openSheet("month"); return; }
   if (a === "photo") { if (b.src) { sheet = "photo"; document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><img class="chatimg full" src="' + b.src + '" alt="' + esc(b.alt || "Photo") + '"><button class="btn ghost" data-act="close">Close</button></div></div>'; } return; }
