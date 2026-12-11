@@ -418,7 +418,7 @@ function demoAct(a) {
   if (a.action === "done") { p.duty.status = "done"; p.duty.doneAt = Date.now(); p.duty.remindAt = null; log(n + " finished the robots."); }
   if (a.action === "undo") { p.duty.status = "pending"; p.duty.doneAt = null; log(n + " undid DONE."); }
   if (a.action === "later") { p.duty.remindAt = a.time; log(n + " asked for a reminder at " + fmtHM(a.time) + "."); }
-  if (a.action === "tomorrow") { p.duty.pushes += 1; p.duty.status = "pushed"; p.duty.remindAt = null; log(n + " pushed his robot day to tomorrow. Push " + p.duty.pushes + " of 2."); }
+  if (a.action === "tomorrow") { p.duty.pushes += 1; p.duty.status = "pushed"; p.duty.remindAt = null; log(n + " pushed his robot day to tomorrow."); }
   if (a.action === "vacation") { p.vacationUntil = a.date; p.duty.status = "none"; p.duty.due = false; log(n + " is on vacation until " + fmtDate(a.date) + "."); }
   if (a.action === "back") { p.vacationUntil = null; log(n + " is back from vacation."); }
   if (a.action === "read") { p.alert.readAt = Date.now(); log(n + " read the group chat message."); }
@@ -477,7 +477,7 @@ function pushCard() {
 function turnHead(d) {
   var m = d.missed || 0;
   if (!m) return '<span class="pill info">Your turn</span><h2>Today is your robot day</h2>';
-  return '<span class="pill bad">! Your turn (' + (m <= 2 ? m + "/2" : "missed " + m + " days") + ')</span><h2>Today is your robot day</h2><p class="small muted" style="margin-top:-6px">' +
+  return '<span class="pill bad">! Your turn (' + "missed " + m + (m === 1 ? " day" : " days") + ')</span><h2>Today is your robot day</h2><p class="small muted" style="margin-top:-6px">' +
     (m === 1 ? "Since you missed yesterday\'s turn, it moved to today." : "Since you\'ve missed " + m + " days in a row, it is still your turn. Please get it done today.") + "</p>";
 }
 function awayCard(d) {
