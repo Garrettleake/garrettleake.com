@@ -53,6 +53,7 @@ p{margin:0}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 4px 2px}
 .top .right{display:flex;align-items:center;gap:10px}
 .chatbtn{position:relative;width:44px;height:44px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
+@media(max-width:430px){.chatbtn{width:38px;height:38px}.top .right{gap:6px}}
 .chatbtn .dot{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:10px;background:#E5322D;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
 .msg{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
 .msg:first-of-type{border-top:0}
@@ -235,6 +236,24 @@ var chatView = false, chatDraft = "";
 var ICON_CHAT = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.6-4.8A8 8 0 1 1 21 12z"/></svg>';
 var EVERYONE = ["garrett", "brandon", "shawn"];
 function chatUnread() { return ((state && state.chat) || []).filter(function (m) { return m.by !== who && !(m.ack && m.ack[who]); }).length; }
+var ICON_BELL = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
+function inboxUnread() {
+  var list = (state && state.inbox) || [], seen = Number(load_("inboxSeen") || 0), n = 0;
+  list.forEach(function (m) { if (m.t > seen) n++; });
+  return n;
+}
+function load_(k) { try { return localStorage.getItem("rd_" + who + "_" + k); } catch (e) { return null; } }
+function save_(k, v) { try { localStorage.setItem("rd_" + who + "_" + k, v); } catch (e) {} }
+function notifButton() {
+  if (!state || !who || peek) return "";
+  var n = inboxUnread();
+  return '<button class="chatbtn" data-act="sheet" data-sheet="inbox" aria-label="Notifications' + (n ? ", " + n + " new" : "") + '">' + ICON_BELL + (n ? '<span class="dot">' + n + "</span>" : "") + "</button>";
+}
+function msgPopup() {
+  if (!who || !setupDone || sheet || !state || adminView || chatView || peek) return;
+  var p = (state.popup || [])[0]; if (!p) return;
+  openSheet("popmsg");
+}
 function chatButton() {
   if (!state || !who) return "";
   var n = chatUnread();
@@ -497,7 +516,7 @@ function render() {
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
   loadPhotos();
-  if (!peek) { swapPopup(); tradePopup(); dayPopup(); }
+  if (!peek) { msgPopup(); swapPopup(); tradePopup(); dayPopup(); }
 }
 var peek = null, peekState = null;
 function peekBar() {
@@ -513,7 +532,7 @@ function startPeek(u, quiet) {
 }
 function topBar(name) {
   var d = new Date();
-  return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right">' + (missButton() || '<span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>") + (chatView ? "" : chatButton()) + "</div></div>";
+  return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right">' + (missButton() || '<span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>") + (chatView ? "" : notifButton() + chatButton()) + "</div></div>";
 }
 function pickScreen() {
   return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card">' + (setupDone ? "" : "<h3>Step 4 of 4</h3>") + '<h2>Who are you?</h2><p class="muted">Pick your name once. The app remembers it.</p><div class="who-list">' +
@@ -1012,6 +1031,7 @@ function adminScreen() {
     if (s.open) h += '<div class="row2"><button class="btn ghost" data-act="nudge" data-u="' + u + '">Remind him now</button><button class="btn ghost" data-act="markdone" data-u="' + u + '">Mark as done</button></div>';
     if (s.cleared) h += '<button class="btn ghost" data-act="unclear" data-u="' + u + '">Undo: put his duties back on</button>';
     else if (!p.vacationUntil && p.duty.status !== "done") h += '<button class="btn ghost" data-act="clearday" data-u="' + u + '">Clear ' + NAMES[u] + "'s duties for today</button>";
+    if (!ro) h += '<button class="btn ghost" data-act="sheet" data-sheet="notdone" data-u="' + u + '">' + NAMES[u] + " didn't actually do it</button>";
     h += "</div>";
   });
   h += "</div>";
@@ -1082,6 +1102,23 @@ function demoPanel() {
 /* ---------- bottom sheets ---------- */
 function openSheet(kind) {
   sheet = kind; var d = state && state.people[who] ? state.people[who].duty : null, h = "";
+  if (kind === "inbox") {
+    var il = (state && state.inbox) || [];
+    h = '<h2>Notifications</h2>' + (il.length ? '<p class="small muted">Everything the app has sent you lately, newest first.</p>' + il.map(function (m) { return '<div style="padding:10px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))"><div>' + esc(m.body) + '</div><div class="small muted">' + fmtWhen(m.t) + "</div></div>"; }).join("") : '<p class="muted">No notifications yet. New ones will show up here.</p>');
+    if (il.length) save_("inboxSeen", String(il[0].t));
+  }
+  if (kind === "popmsg") {
+    var pm = (state.popup || [])[0] || {};
+    h = '<span class="pill warn">From Garrett</span><h2>' + esc(pm.title || "Heads up") + '</h2><p>' + esc(pm.body || "") + '</p><button class="btn primary big" data-act="popack" data-id="' + esc(String(pm.id || "")) + '">I understand</button><button class="btn ghost" data-act="popdispute" data-id="' + esc(String(pm.id || "")) + '" style="opacity:.75">There\'s a misunderstanding, I actually did them</button>';
+  }
+  if (kind === "notdone") {
+    var nu = fixUser, np = state.people[nu] || {}, nl = [], td2 = state.today, nmin = new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10);
+    if (np.duty && np.duty.status === "done" && np.duty.date) nl.push({ d: np.duty.date, live: 1 });
+    ((state.history || {})[nu] || []).forEach(function (e) { if (e.s === "done" && e.d >= nmin && !nl.some(function (x) { return x.d === e.d; })) nl.push({ d: e.d }); });
+    nl.sort(function (x, y) { return x.d < y.d ? 1 : -1; });
+    h = '<h2>' + esc(NAMES[nu]) + " didn\'t actually do it</h2>" + '<p class="small muted">Pick the day he marked done but the robots were not done. A day that is still open goes back to not done. A past day changes to missed. He gets a pop-up in the app and a text, and can tell you if it is a mistake.</p>' +
+      (nl.length ? nl.map(function (x) { var dd = new Date(x.d + "T12:00:00"); return '<button class="btn line" data-act="notdone" data-u="' + nu + '" data-date="' + x.d + '">' + DAYS_LONG[dd.getDay()] + ", " + MONTHS[dd.getMonth()] + " " + dd.getDate() + (x.live ? " (still open)" : "") + "</button>"; }).join("") : '<p class="muted">' + esc(NAMES[nu]) + " has no days marked done in the last week.</p>");
+  }
   if (kind === "nohelp") {
     h = '<h2>No notification?</h2><ul class="todo"><li>Open the iPhone Settings app, tap Notifications, tap Robot Duty, and turn on Allow Notifications</li><li>Turn off Do Not Disturb or any Focus mode</li><li>Make sure you opened Robot Duty from your Home Screen, not from Safari</li></ul><button class="btn primary" data-act="retest">Send it again</button>';
   }
@@ -1203,7 +1240,7 @@ function openSheet(kind) {
     var t = new Date(); t.setDate(t.getDate() + 3);
     h = '<h2>When will you be back?</h2><p class="muted">Reminders pause until then, and Garrett covers your days.</p><label class="small muted" for="backdate">Back in town on</label><input id="backdate" type="date" min="' + isoDate(new Date()) + '" value="' + isoDate(t) + '"><button class="btn primary" data-act="vacation">Start vacation</button>';
   }
-  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" || kind === "month" ? "Close" : "Cancel") + "</button>") + "</div></div>";
+  document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" || kind === "popmsg" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" || kind === "month" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
 function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
@@ -1262,7 +1299,7 @@ document.addEventListener("click", function (e) {
   if (a === "switch") { adminView = false; who = null; pin = ""; state = null; store("who", null); store("pin", null); render(); return; }
   if (a === "pin") { pin = document.getElementById("pin").value.trim(); if (pin) { store("pin", pin); loadError = ""; render(); load(); } return; }
   if (a === "scenario") { scenario = b.dataset.sc; load(); window.scrollTo(0, 0); return; }
-  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } if (b.dataset.sheet === "gone") goneSel = null; if (b.dataset.sheet === "month") { calYm = null; calSel = null; } openSheet(b.dataset.sheet); return; }
+  if (a === "sheet") { if (b.dataset.sheet === "didit") { fixUser = b.dataset.u || null; fixOpen = null; } if (b.dataset.sheet === "notdone") fixUser = b.dataset.u || null; if (b.dataset.sheet === "gone") goneSel = null; if (b.dataset.sheet === "month") { calYm = null; calSel = null; } openSheet(b.dataset.sheet); if (b.dataset.sheet === "inbox") render(); return; }
   if (a === "early") return act({ action: "early", u: who }, "Your turn is on today now.");
   if (a === "tradereq") return act({ action: "tradereq", u: who, back: b.dataset.back }, "Request sent.");
   if (a === "tradeyes") return act({ action: "tradeyes" }, "Thanks. The days are switched.");
@@ -1294,6 +1331,9 @@ document.addEventListener("click", function (e) {
   if (a === "chatback") { chatView = false; render(); window.scrollTo(0, 0); return; }
   if (a === "chatack") return act({ action: "chatack", id: b.dataset.id }, "Acknowledged.");
   if (a === "chatpick") { pickPhoto(); return; }
+  if (a === "popack") { act({ action: "popack", id: b.dataset.id }); return; }
+  if (a === "popdispute") { act({ action: "popdispute", id: b.dataset.id }, "Garrett has been told."); return; }
+  if (a === "notdone") { act({ action: "notdone", u: b.dataset.u, date: b.dataset.date }, NAMES[b.dataset.u] + " will get a pop-up and a text."); return; }
   if (a === "pushon") { var pp = enablePush(); if (pp) pp.then(function () { if (window.OneSignal && OneSignal.login && who) OneSignal.login(who); if (window.OneSignal && OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optIn) OneSignal.User.PushSubscription.optIn(); push.on = !!(OneSignal.Notifications.permission); render(); }); return; }
   if (a === "calday") { calSel = calSel === b.dataset.date ? null : b.dataset.date; openSheet("month"); return; }
   if (a === "calnav") { calYm = b.dataset.ym; calSel = null; openSheet("month"); return; }
