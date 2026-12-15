@@ -503,6 +503,15 @@ function awayCard(d) {
   var sw = state.swap, cov = sw && sw.away && sw.from === who && sw.status === "pending";
   return '<span class="pill plain">Not home' + ((d.awayRun || 1) > 1 ? " \u00b7 day " + d.awayRun + " in a row" : "") + '</span><h2>Your turn moves to tomorrow</h2><p class="muted">No more reminders today, and today does not count as missed.' + (cov ? " The others were asked if they can cover today." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">I\'m home after all. Put my turn back on</button>';
 }
+function doneCard(d) { return '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(d.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>'; }
+var HR = '<div style="border-top:1px solid var(--line);width:100%;margin:6px 0"></div>';
+// The three main buttons on your day are Done, Remind me later and Do it tomorrow. Everything else lives under "More options".
+function mainRow() { return '<div class="row2"><button class="btn ghost" data-act="sheet" data-sheet="later">Remind me later</button><button class="btn ghost" data-act="sheet" data-sheet="tomorrow">Do it tomorrow</button></div>'; }
+function moreOptions(pending) {
+  var vac = who === "garrett" ? "gvacation" : "vacation", h = '<p class="small muted" style="margin:10px 0 -2px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">More options</p>';
+  if (pending) { h += '<button class="btn line" data-act="sheet" data-sheet="away">I\'m not home today</button>'; if (swapChoices().length) h += '<button class="btn line" data-act="sheet" data-sheet="swap">Swap with someone</button>'; }
+  return h + '<button class="btn line" data-act="sheet" data-sheet="' + vac + '">Going on vacation?</button>' + skipButtons();
+}
 function cantButton() { return '<button class="btn ghost" data-act="sheet" data-sheet="cant">I can\'t do it today</button>'; }
 
 /* ---------- screens ---------- */
@@ -670,7 +679,7 @@ function roommateScreen() {
   h += pushCard() + statsCard() + stuckCard() + gvacNote() + swapCard();
   h += '<div class="card focus">';
   if (p.vacationUntil) {
-    h += '<span class="pill info">On vacation</span><h2>Reminders are paused</h2><p class="muted">You\'re off robot duty until ' + fmtDate(p.vacationUntil) + '. Garrett is covering your days.</p><button class="btn ghost" data-act="back">I\'m back early</button>';
+    h += (d.status === "done" && d.due ? doneCard(d) + HR : "") + '<span class="pill info">On vacation</span><h2>Reminders are paused</h2><p class="muted">You\'re off robot duty until ' + fmtDate(p.vacationUntil) + '. Garrett is covering your days.</p><button class="btn ghost" data-act="back">I\'m back early</button>';
   } else if (p.cleared) {
     h += '<span class="pill good">Cleared</span><h2>Garrett has cleared your duties</h2><p class="muted">Check back tomorrow for an update.</p>';
   } else if (d.status === "done") {
@@ -685,11 +694,11 @@ function roommateScreen() {
     if (o.duty.due && (o.duty.missed > 0 || o.duty.pushes > 0) && d.missed === 0) h += '<p class="note warn">' + NAMES[other(who)] + " missed his robot day yesterday. Make sure both robots are fully charged in the app before you run them.</p>";
     if (d.remindAt) h += '<p class="note info">Reminder set for ' + fmtHM(d.remindAt) + ".</p>";
     h += '<button class="btn primary big" data-act="done">' + ICON_CHECK + 'Done</button>';
-    h += '<div class="row2"><button class="btn ghost" data-act="sheet" data-sheet="later">Remind me later</button>' + cantButton() + "</div>";
+    h += mainRow();
   } else {
     h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">Your next turn is ' + nextTurn(who) + '.</p>';
   }
-  if (!p.vacationUntil && !(d.due && d.status !== "done" && d.status !== "pushed" && d.status !== "away")) h += '<button class="btn line" data-act="sheet" data-sheet="vacation">Going on vacation?</button>' + skipButtons();
+  if (!p.vacationUntil) h += moreOptions(!p.cleared && d.due && d.status !== "done" && d.status !== "pushed" && d.status !== "away");
   h += "</div>";
   if (p.alert) {
     h += '<div class="card"><h3>From Garrett in the group chat</h3><p class="quote">' + esc(p.alert.message) + "</p>";
@@ -990,7 +999,7 @@ function garrettHome() {
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
   h += missedNotices() + swapCard();
   h += '<div class="card focus">';
-  if (state.gvac) h += '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
+  if (state.gvac) h += (gd.status === "done" && gd.due ? doneCard(gd) + HR : "") + '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
   else if (gd.status === "done") h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(gd.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
   else if (gd.status === "pushed") h += '<span class="pill warn">Moved' + (gd.pushes > 1 ? " \u00b7 day " + gd.pushes + " in a row" : "") + '</span><h2>Moved to tomorrow</h2><p class="muted">No more reminders today. Your robot day starts again tomorrow.' + (state.swap && state.swap.away && state.swap.from === who && state.swap.status === "pending" ? " The others were asked if they can do it today instead." : "") + '</p><button class="btn ghost" data-act="done">I did it today after all</button><button class="linkbtn" data-act="home" style="align-self:flex-start">Changed my mind. Put my turn back on today</button>';
   else if (gd.status === "away") h += awayCard(gd);
@@ -999,10 +1008,10 @@ function garrettHome() {
     h += '<ul class="todo"><li>Clean both robots, upstairs and downstairs</li><li>Fill them both with water</li></ul>';
     if (gd.remindAt) h += '<p class="note info">Reminder set for ' + fmtHM(gd.remindAt) + ".</p>";
     h += '<button class="btn primary big" data-act="done">' + ICON_CHECK + 'Done</button>';
-    if (gd.due) h += '<div class="row2"><button class="btn ghost" data-act="sheet" data-sheet="later">Remind me later</button>' + cantButton() + "</div>";
+    if (gd.due) h += mainRow();
   }
   else h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">' + NAMES[t] + " has the robots today. Your next turn is " + nextTurn("garrett") + ".</p>";
-  h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : open ? "" : '<button class="btn line" data-act="sheet" data-sheet="gvacation">Going on vacation?</button>' + skipButtons();
+  h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : moreOptions(open);
   h += "</div>";
   if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
@@ -1102,7 +1111,10 @@ function demoPanel() {
 
 /* ---------- bottom sheets ---------- */
 function openSheet(kind) {
-  sheet = kind; var d = state && state.people[who] ? state.people[who].duty : null, h = "";
+  var d = state && state.people[who] ? state.people[who].duty : null, h = "";
+  // "Do it today instead?" makes no sense when you already have (or already did) a turn today, so go straight to picking the day you're back.
+  if (kind === "skip1" && d && d.due) kind = "skip2";
+  sheet = kind;
   if (kind === "inbox") {
     var il = (state && state.inbox) || [];
     h = '<h2>Notifications</h2>' + (il.length ? '<p class="small muted">Everything the app has sent you lately, newest first.</p>' + il.map(function (m) { return '<div style="padding:10px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))"><div>' + esc(m.body) + '</div><div class="small muted">' + fmtWhen(m.t) + "</div></div>"; }).join("") : '<p class="muted">No notifications yet. New ones will show up here.</p>');
@@ -1161,7 +1173,7 @@ function openSheet(kind) {
   }
   if (kind === "skip2") {
     var q0 = state.mine.next.split("-"), b0 = new Date(+q0[0], +q0[1] - 1, +q0[2]);
-    h = '<h2>Which day will you be back?</h2><p class="muted">Pick the first day you can do the robots. Whoever has that day is asked to switch with you. It is optional for them. If nobody switches, your turn waits until that day.</p><div class="days">';
+    h = '<h2>Not here ' + fmtDate(state.mine.next) + '?</h2><p class="muted">That is your next robot turn. Pick the first day you will be back and can do the robots. Whoever has that day is asked to switch with you. It is optional for them. If nobody switches, your turn waits until that day.</p><div class="days">';
     for (var bi = 1; bi <= 7; bi++) { var bd = new Date(b0); bd.setDate(bd.getDate() + bi); var bk = isoDate(bd);
       h += '<button class="chip" data-act="tradereq" data-back="' + bk + '">' + fmtDate(bk) + "<small>" + dayWho(bk) + "</small></button>"; }
     h += "</div>";
