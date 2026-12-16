@@ -7,7 +7,7 @@
     --line-2:#2E3342;
     --text:#EDEFF4;
     --muted:#8B92A5;
-    --dim:#5C6376;
+    --dim:#7D8497;
     --accent:#FF3B4E;
     --accent-2:#C41A2C;
     --accent-ink:#1A0508;
@@ -229,7 +229,7 @@
   .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .5s ease}
   .tile:hover img{transform:scale(1.03)}
   .tile.contain img{object-fit:contain;background:var(--surface)}
-  .tile::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(10,11,15,.85) 0%,rgba(10,11,15,0) 45%);pointer-events:none}
+  .tile::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(10,11,15,.95) 0,rgba(10,11,15,.92) 80px,rgba(10,11,15,0) 70%);pointer-events:none}
   .tile.w3{grid-column:span 3;aspect-ratio:16/9}
   .tile.w3h{grid-column:span 3;aspect-ratio:3/1}
   .tile.w2{grid-column:span 2;aspect-ratio:16/10}
@@ -447,3 +447,15 @@
   .work.pair .tile.fill-row{aspect-ratio:auto}
   .work.pair .tile.fill-row img{background:#fff}
   @media (max-width:560px){.work.pair{gap:10px}.work.pair .tile{padding:10px;min-height:0}.work.pair .tile .k{font-size:9px;letter-spacing:.1em}.work.pair .tile .t{font-size:12px;margin-top:2px}}
+/* a11y fixes 2026-12 */
+  html{scroll-padding-top:84px}
+  .skip-link{position:fixed;left:16px;top:12px;z-index:100;transform:translateY(-300%);background:var(--accent);color:var(--accent-ink);padding:10px 14px;font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+  .skip-link:focus{transform:none}
+  #content:focus{outline:none}
+  .nav .brand{padding-block:3px}
+  .xlink{display:inline-block;padding-block:4px;line-height:1.6}
+  .campaign .body .row{position:relative;z-index:2}
+  span > .xlink{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+  .nav-links a,.crumbs a{display:inline-block;padding-block:4px}
+  footer a{display:inline-block;padding-block:5px}
+  .campaign .body h2.h3-look{font-size:24px;font-weight:700;text-transform:uppercase;letter-spacing:normal}
