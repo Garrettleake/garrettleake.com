@@ -46,7 +46,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font
 h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-0.01em}
 h1{font-size:30px;line-height:1.1}
 h2{font-size:25px;line-height:1.15}
-h3{font-size:14px;font-family:var(--body);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+h3,.steplabel{font-size:14px;font-family:var(--body);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.steplabel{margin:0}
 p{margin:0}
 .muted{color:var(--muted)}
 .small{font-size:15px}
@@ -205,7 +206,7 @@ textarea{min-height:92px;resize:vertical}
 </style>
 </head>
 <body>
-<div class="wrap" id="app"></div>
+<main class="wrap" id="app"></main>
 <div id="overlay"></div>
 <div id="banner"></div>
 <script>
@@ -284,7 +285,7 @@ var imgCache = {};
 function chatPhoto(m) {
   if (m.gone) return '<p class="small muted">Photo no longer available. Only the 5 newest photos are kept.</p>';
   if (!m.img) return "";
-  return '<img class="chatimg" data-act="photo" data-img="' + esc(m.img) + '" alt="Photo from ' + NAMES[m.by] + '"' + (imgCache[m.img] ? ' src="' + imgCache[m.img] + '"' : "") + ">";
+  return '<img class="chatimg" data-act="photo" data-img="' + esc(m.img) + '" alt="Photo from ' + esc(NAMES[m.by]) + '"' + (imgCache[m.img] ? ' src="' + esc(imgCache[m.img]) + '"' : "") + ">";
 }
 function loadPhotos() {
   if (DEMO) return;
@@ -294,6 +295,7 @@ function loadPhotos() {
     if (imgCache["?" + id]) return; imgCache["?" + id] = 1;
     fetch(CONFIG.apiUrl + "?img=" + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || !j.data) return;
+      if (!/^[A-Za-z0-9+\/]+=*$/.test(String(j.data))) return;
       imgCache[id] = "data:image/jpeg;base64," + j.data;
       Array.prototype.forEach.call(document.querySelectorAll('img[data-img="' + id + '"]'), function (x) { x.src = imgCache[id]; });
     }).catch(function () { delete imgCache["?" + id]; });
@@ -374,7 +376,7 @@ function store(k, v) {
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function pad(n) { return (n < 10 ? "0" : "") + n; }
 function fmtTime(d) { d = new Date(d); var h = d.getHours(), m = d.getMinutes(); return ((h % 12) || 12) + ":" + pad(m) + " " + (h < 12 ? "AM" : "PM"); }
-function fmtHM(hm) { var p = hm.split(":"), h = +p[0]; return ((h % 12) || 12) + ":" + p[1] + " " + (h < 12 ? "AM" : "PM"); }
+function fmtHM(hm) { if (!/^\d{1,2}:\d\d$/.test(String(hm))) return ""; var p = hm.split(":"), h = +p[0]; return ((h % 12) || 12) + ":" + p[1] + " " + (h < 12 ? "AM" : "PM"); }
 function fmtDate(iso) { var p = iso.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2]); return DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate(); }
 function isoDate(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
 function other(u) { return u === "brandon" ? "shawn" : "brandon"; }
@@ -544,7 +546,7 @@ function topBar(name) {
   return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right">' + (missButton() || '<span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>") + (chatView ? "" : notifButton() + chatButton()) + "</div></div>";
 }
 function pickScreen() {
-  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card">' + (setupDone ? "" : "<h3>Step 4 of 4</h3>") + '<h2>Who are you?</h2><p class="muted">Pick your name once. The app remembers it.</p><div class="who-list">' +
+  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card">' + (setupDone ? "" : "<p class=steplabel>Step 4 of 4</p>") + '<h2>Who are you?</h2><p class="muted">Pick your name once. The app remembers it.</p><div class="who-list">' +
     ["brandon", "shawn", "garrett"].map(function (u) {
       var days = u === "brandon" ? "Tue, Thu" : u === "shawn" ? "Wed, Fri" : "Sat, Sun, Mon";
       return '<button class="btn ghost" data-act="pick" data-u="' + u + '">I am ' + NAMES[u] + "<span>" + days + "</span></button>";
@@ -579,19 +581,19 @@ function guideScreen() {
     "<b>Tap Add to Home Screen, then tap Add.</b> If you don't see it in the list, tap the option that shows more actions, then scroll to Add to Home Screen.",
     "<b>Go to your Home Screen and open Robot Duty.</b> It looks and works like a normal app from there."
   ];
-  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><h3>Step 1 of 4</h3><h2>Welcome to Robot Duty. Let\'s get you set up.</h2><p>First, add this app to your Home Screen.</p><p class="muted">It takes about a minute. The app can only send you reminders once it\'s on your Home Screen.</p></div>' +
+  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><p class=steplabel>Step 1 of 4</p><h2>Welcome to Robot Duty. Let\'s get you set up.</h2><p>First, add this app to your Home Screen.</p><p class="muted">It takes about a minute. The app can only send you reminders once it\'s on your Home Screen.</p></div>' +
     steps.map(function (s, i) { return '<div class="card"><div class="step"><span class="stepnum">' + (i + 1) + "</span><p>" + s + '</p><span class="stepicon">' + GUIDE_ICONS[i] + "</span></div></div>"; }).join("") +
     '<button class="btn primary" data-act="installed">I\'m done</button>';
 }
 function notifyScreen() {
-  var top = '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><h3>Step 2 of 4</h3>';
+  var top = '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><p class=steplabel>Step 2 of 4</p>';
   if (notifyState === "asked") return top + '<h2>Please tap Allow</h2><p class="muted">Your iPhone is asking if Robot Duty can send you notifications. Tap <b>Allow</b> on the pop-up.</p></div>';
   if (notifyState === "allowed") return top + '<span class="pill good">Notifications are on</span><h2>Now tap Next</h2><p class="muted">The app will send a test notification to make sure it reaches this phone.</p><button class="btn primary big" data-act="obnext">Next</button></div>';
   if (notifyState === "denied") return top + '<h2>Notifications are off</h2><p class="muted">The app can\'t remind you without them. Open the iPhone Settings app, tap Notifications, tap Robot Duty and turn on Allow Notifications. Then come back and try again.</p><button class="btn primary" data-act="obpush">Try again</button></div>';
   return top + '<h2>Turn on notifications</h2><p class="muted">This is how your robot reminders reach you. Tap the button, then tap <b>Allow</b> when your iPhone asks.</p><button class="btn primary big" data-act="obpush">Turn on notifications</button></div>';
 }
 function testScreen() {
-  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><h3>Step 3 of 4</h3><h2>Now tap your test notification</h2><p>A test notification is on its way. It arrives a few seconds from now, so you have time to leave the app.</p>' +
+  return '<div class="top"><h1>' + LOGO + 'Robot Duty</h1></div><div class="card focus"><p class=steplabel>Step 3 of 4</p><h2>Now tap your test notification</h2><p>A test notification is on its way. It arrives a few seconds from now, so you have time to leave the app.</p>' +
     '<ul class="todo"><li>Swipe out of the app to your Home Screen</li><li>Tap the Robot Duty notification when it shows up</li></ul><p class="muted small">Tapping it brings you back here for the last step.</p>' +
     (DEMO ? '<p class="note info">Demo: a pretend notification drops down from the top of this screen. On a real phone it is a real notification.</p>' : "") +
     '<button class="btn ghost" data-act="retest">Send it again</button><button class="linkbtn" data-act="sheet" data-sheet="nohelp" style="align-self:flex-start">It never showed up</button></div>';
@@ -610,7 +612,7 @@ function historyCard() {
     t.forEach(function (x) { n[x.s]++; });
     h += '<div class="person"><div class="head"><span class="name">' + NAMES[u] + '</span><span class="small muted">' + n.done + " done, " + n.pushed + " pushed, " + n.missed + ' missed</span></div><div class="hist">' +
       (t.length ? t.map(function (x) { var q = x.d.split("-"), dt = new Date(+q[0], +q[1] - 1, +q[2]);
-        return '<span class="hcell"><i class="' + x.s + '" title="' + x.s + '">' + mark[x.s] + '</i><small class="dow">' + DAYS[dt.getDay()] + "</small><small>" + (dt.getMonth() + 1) + "/" + dt.getDate() + "</small></span>"; }).join("") : '<span class="small muted">No turns yet.</span>') + "</div></div>";
+        return '<span class="hcell"><i class="' + esc(x.s) + '" title="' + esc(x.s) + '">' + mark[x.s] + '</i><small class="dow">' + DAYS[dt.getDay()] + "</small><small>" + (dt.getMonth() + 1) + "/" + dt.getDate() + "</small></span>"; }).join("") : '<span class="small muted">No turns yet.</span>') + "</div></div>";
   });
   return h + '<div class="legend"><span>✓ Done</span><span>› Pushed to the next day</span><span>✕ Missed</span><span>⌂ Not home</span><span>– Cleared by Garrett</span></div></div>';
 }
@@ -710,7 +712,7 @@ function roommateScreen() {
 }
 function stuckCard() {
   if (!state.stuck || state.stuck.u !== who) return "";
-  return '<div class="card"><p class="note bad">Garrett says the ' + state.stuck.which + ' robot got stuck. Please free it and start it again.</p><button class="btn primary" data-act="stuckclear">I fixed it</button></div>';
+  return '<div class="card"><p class="note bad">Garrett says the ' + esc(state.stuck.which) + ' robot got stuck. Please free it and start it again.</p><button class="btn primary" data-act="stuckclear">I fixed it</button></div>';
 }
 function gvacNote() {
   if (!state.gvac) return "";
@@ -775,7 +777,7 @@ function monthSheet() {
   if (!calYm || months.indexOf(calYm) < 0) calYm = m.ym;
   var cur = calYm === m.ym, q = calYm.split("-"), y = +q[0], mo = +q[1] - 1, last = new Date(y, mo + 1, 0).getDate(), mi = months.indexOf(calYm);
   var col = c.over ? "var(--bad)" : c.total >= 10 ? "var(--warn)" : "var(--good)", pct = Math.min(100, Math.round(c.total / (c.limit + 1) * 100));
-  var nav = function (ym, lab) { return ym ? '<button class="btn ghost" data-act="calnav" data-ym="' + ym + '" style="width:auto;padding:8px 14px" aria-label="' + lab + '">' + (lab === "Earlier month" ? "\u2039" : "\u203A") + "</button>" : '<span style="width:44px"></span>'; };
+  var nav = function (ym, lab) { return ym ? '<button class="btn ghost" data-act="calnav" data-ym="' + esc(ym) + '" style="width:auto;padding:8px 14px" aria-label="' + lab + '">' + (lab === "Earlier month" ? "\u2039" : "\u203A") + "</button>" : '<span style="width:44px"></span>'; };
   var h = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' + nav(months[mi - 1], "Earlier month") + '<h2 style="margin:0;text-align:center">' + MONTHS_LONG[mo] + " " + y + "</h2>" + nav(months[mi + 1], "Later month") + "</div>";
   if (cur) h += '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
     '<div style="height:10px;flex:none;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div>';
@@ -786,7 +788,7 @@ function monthSheet() {
     var iso = calYm + "-" + pad(n), e = calDay(calYm, n), list = [], dow = new Date(y, mo, n).getDay();
     ["brandon", "shawn", "garrett"].forEach(function (u) { if (e[u]) list.push({ u: u, c: e[u] }); });
     if (!list.length && iso >= m.today) { var ow = ownerOf(iso) || OWNER[dow]; if (ow) list.push({ u: ow, c: "t", soon: 1 }); }
-    h += '<button class="cell' + (iso === m.today ? " today" : "") + (calSel === iso ? " sel" : "") + '" data-act="calday" data-date="' + iso + '" aria-label="' + fmtDate(iso) + '"><span class="n">' + n + '</span><div class="bs n' + list.length + '">' +
+    h += '<button class="cell' + (iso === m.today ? " today" : "") + (calSel === iso ? " sel" : "") + '" data-act="calday" data-date="' + esc(iso) + '" aria-label="' + fmtDate(iso) + '"><span class="n">' + n + '</span><div class="bs n' + list.length + '">' +
       list.map(function (x) { return '<span class="cb' + (x.u === who ? " me" : "") + (x.soon ? " soon" : "") + '">' + NAMES[x.u].charAt(0) + (MK[x.c] || "") + "</span>"; }).join("") + "</div></button>";
   }
   h += "</div>";
@@ -955,7 +957,7 @@ function missedNotices() {
 }
 function garrettNotices() {
   var h = "", sw = state.swap;
-  if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
+  if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   if (sw) {
     var f = NAMES[sw.from], t = swapToName(sw);
     h += '<div class="card">' + (sw.status === "no" ? '<p class="note bad">' + f + " asked to swap days and " + t + " can't, so neither of them can do the robots today.</p>"
@@ -1013,7 +1015,7 @@ function garrettHome() {
   else h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">' + NAMES[t] + " has the robots today. Your next turn is " + nextTurn("garrett") + ".</p>";
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : moreOptions(open);
   h += "</div>";
-  if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + state.stuck.which + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
+  if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
@@ -1130,7 +1132,7 @@ function openSheet(kind) {
     ((state.history || {})[nu] || []).forEach(function (e) { if (e.s === "done" && e.d >= nmin && !nl.some(function (x) { return x.d === e.d; })) nl.push({ d: e.d }); });
     nl.sort(function (x, y) { return x.d < y.d ? 1 : -1; });
     h = '<h2>' + esc(NAMES[nu]) + " didn\'t actually do it</h2>" + '<p class="small muted">Pick the day he marked done but the robots were not done. A day that is still open goes back to not done. A past day changes to missed. He gets a pop-up in the app and a text, and can tell you if it is a mistake.</p>' +
-      (nl.length ? nl.map(function (x) { var dd = new Date(x.d + "T12:00:00"); return '<button class="btn line" data-act="notdone" data-u="' + nu + '" data-date="' + x.d + '">' + DAYS_LONG[dd.getDay()] + ", " + MONTHS[dd.getMonth()] + " " + dd.getDate() + (x.live ? " (still open)" : "") + "</button>"; }).join("") : '<p class="muted">' + esc(NAMES[nu]) + " has no days marked done in the last week.</p>");
+      (nl.length ? nl.map(function (x) { var dd = new Date(x.d + "T12:00:00"); return '<button class="btn line" data-act="notdone" data-u="' + esc(nu) + '" data-date="' + esc(x.d) + '">' + DAYS_LONG[dd.getDay()] + ", " + MONTHS[dd.getMonth()] + " " + dd.getDate() + (x.live ? " (still open)" : "") + "</button>"; }).join("") : '<p class="muted">' + esc(NAMES[nu]) + " has no days marked done in the last week.</p>");
   }
   if (kind === "nohelp") {
     h = '<h2>No notification?</h2><ul class="todo"><li>Open the iPhone Settings app, tap Notifications, tap Robot Duty, and turn on Allow Notifications</li><li>Turn off Do Not Disturb or any Focus mode</li><li>Make sure you opened Robot Duty from your Home Screen, not from Safari</li></ul><button class="btn primary" data-act="retest">Send it again</button>';
@@ -1151,10 +1153,10 @@ function openSheet(kind) {
     if (!fl.length) h += '<p class="note info">No turn days in the last 7 days.</p>';
     fl.forEach(function (e) {
       var op = fixOpen === e.d;
-      h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + e.d + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + FIXLAB[e.s] + (op ? " \u25B4" : " \u25BE") + "</small></button>";
+      h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + esc(e.d) + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + FIXLAB[e.s] + (op ? " \u25B4" : " \u25BE") + "</small></button>";
       if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">Change ' + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s; }).map(function (k) {
         var lab = mine ? { done: "I did it", pushed: "I moved it to the next day", away: "I wasn\'t home", missed: "I missed it" }[k] : FIXLAB[k];
-        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + e.d + '" data-s="' + k + '">' + lab + "</button>"; }).join("") + "</div>";
+        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + esc(e.d) + '" data-s="' + esc(k) + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
   if (kind === "month") { if (!state.month || !state.cleaner) return; var keepTop = (document.querySelector("#overlay .sheet") || {}).scrollTop || 0; h = monthSheet(); setTimeout(function () { var sh = document.querySelector("#overlay .sheet"); if (sh && sheet === "month") sh.scrollTop = keepTop; }, 0); }
@@ -1191,7 +1193,7 @@ function openSheet(kind) {
   }
   if (kind === "tradeoffer") {
     h = '<h2>Offer a different day</h2><p class="muted">Pick a day you could do the robots instead of ' + fmtDate(state.trade.date) + ". " + NAMES[state.trade.from] + " would still take your turn on " + fmtDate(state.trade.back) + '. He has to accept before anything changes.</p><div class="days">' +
-      (state.offerDays || []).map(function (x) { return '<button class="chip" data-act="tradeoffer" data-date="' + x + '">' + (x === state.today ? "Today" : fmtDate(x)) + "<small>" + dayWho(x) + "</small></button>"; }).join("") + "</div>";
+      (state.offerDays || []).map(function (x) { return '<button class="chip" data-act="tradeoffer" data-date="' + esc(x) + '">' + (x === state.today ? "Today" : fmtDate(x)) + "<small>" + dayWho(x) + "</small></button>"; }).join("") + "</div>";
   }
   if (kind === "tradeoffered") {
     h = "<h2>" + NAMES[state.trade.to] + ' made an offer</h2><p class="muted">' + offerText(state.trade) + '</p><button class="btn primary" data-act="tradeofferyes">Accept</button><button class="btn ghost" data-act="tradeofferno">No thanks</button>';
@@ -1350,7 +1352,7 @@ document.addEventListener("click", function (e) {
   if (a === "pushon") { var pp = enablePush(); if (pp) pp.then(function () { if (window.OneSignal && OneSignal.login && who) OneSignal.login(who); if (window.OneSignal && OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optIn) OneSignal.User.PushSubscription.optIn(); push.on = !!(OneSignal.Notifications.permission); render(); }); return; }
   if (a === "calday") { calSel = calSel === b.dataset.date ? null : b.dataset.date; openSheet("month"); return; }
   if (a === "calnav") { calYm = b.dataset.ym; calSel = null; openSheet("month"); return; }
-  if (a === "photo") { if (b.src) { sheet = "photo"; document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><img class="chatimg full" src="' + b.src + '" alt="' + esc(b.alt || "Photo") + '"><button class="btn ghost" data-act="close">Close</button></div></div>'; } return; }
+  if (a === "photo") { if (b.src) { sheet = "photo"; document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true"><img class="chatimg full" src="' + esc(b.src) + '" alt="' + esc(b.alt || "Photo") + '"><button class="btn ghost" data-act="close">Close</button></div></div>'; } return; }
   if (a === "chatsend") { var ct = (document.getElementById("chattext").value || "").trim(); if (!ct) return toast("Type a message first."); chatDraft = ct; return act({ action: "chatsend", text: ct }, "Sent to everyone."); }
   if (a === "adm") {
     var aa = b.dataset.a, au = b.dataset.u, req = { action: aa };

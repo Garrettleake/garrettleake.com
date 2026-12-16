@@ -265,7 +265,7 @@
     play.innerHTML='<span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>';
     frame.appendChild(play);
     play.addEventListener('click',function(){
-      var v=document.createElement('video');v.src=src;v.controls=true;v.playsInline=true;v.poster=poster.currentSrc||poster.src;
+      var v=document.createElement('video');v.src=src;v.controls=true;v.playsInline=true;v.poster=poster.currentSrc||poster.src;var tr=document.createElement('track');tr.kind='captions';tr.srclang='en';tr.label='English';tr.src=src.replace(/\.mp4$/,'.vtt');tr.default=true;v.appendChild(tr);
       frame.innerHTML='';frame.appendChild(v);v.play();
     });
   });
