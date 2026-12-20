@@ -482,14 +482,45 @@ function load() {
     .then(function (s) { clearTimeout(tm); if (s.error) throw new Error(s.error); state = s; loadError = ""; render(); if (peek) startPeek(peek, true); })
     .catch(function (e) { clearTimeout(tm); if (!/pin/i.test((e && e.message) || "") && tryNo < 2) { setTimeout(function () { load(tryNo + 1); }, 1500 * (tryNo + 1)); return; } loadError = "Couldn't load. Check your connection and pull down to try again."; if (/pin/i.test(e.message)) { pin = ""; store("pin", null); loadError = "That PIN didn't work."; if (adminView) { adminView = false; toast(loadError); } } render(); });
 }
+// What each error from the app means, in plain words.
+var ERR_TEXT = {
+  pin: "That needs your admin PIN. Open the admin panel, enter the PIN, then try again.",
+  locked: "Too many wrong PIN tries. PIN entry is paused for up to an hour.",
+  busy: "Someone already has a request open. Try again once it's answered.",
+  who: "That isn't available right now. The screen was refreshed, so check it and try again.",
+  date: "That date doesn't work. Pick a different day.",
+  done: "That's already taken care of.",
+  has: "That's already set.",
+  away: "You're already marked away for that day.",
+  same: "It's already set to that.",
+  status: "That option isn't available for this day.",
+  time: "Pick a time first.",
+  owner: "Only Garrett can do that.",
+  viewer: "You need admin access for that.",
+  crash: "Something broke on the app's side. It was logged so it can be fixed."
+};
 function act(a, msg, reopen) {
-  if (busy) return; a.by = who; a.pin = pin;
+  if (busy) return toast("Still working on your last tap. One moment.");
+  a.by = who; a.pin = pin;
   if (DEMO) { state = demoAct(a); closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); return; }
   busy = true;
-  fetch(CONFIG.apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(a) })
+  // Never leave the app stuck: give up on a request that hangs for 25 seconds.
+  var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); busy = false; }, 25000);
+  fetch(CONFIG.apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(a), signal: ctl ? ctl.signal : undefined })
     .then(function (r) { return r.json(); })
-    .then(function (s) { busy = false; if (s.error) throw new Error(s.error); state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg); })
-    .catch(function (e) { busy = false; toast(e && e.message === "busy" ? "Someone already has a request open. Try again once it's answered." : "That didn't go through. Try again."); });
+    .then(function (s) {
+      clearTimeout(tm); busy = false;
+      if (s.error) { var ae = new Error(s.error); ae.app = true; throw ae; }
+      if (s.pinBad) { pin = ""; store("pin", null); } // the PIN saved on this phone is out of date
+      state = s; closeSheet(); render(); if (reopen) openSheet(reopen); if (msg) toast(msg);
+    })
+    .catch(function (e) {
+      clearTimeout(tm); busy = false;
+      if (e && e.app) {
+        toast(ERR_TEXT[e.message] || "That didn't work (" + e.message + "). Try again.");
+        if (e.message !== "busy" && e.message !== "pin" && e.message !== "locked") load(); // the screen may be out of date
+      } else toast(navigator.onLine === false ? "You're offline. Check your connection and try again." : "Couldn't reach the app. Check your connection and try again.");
+    });
 }
 function pushCard() {
   if (DEMO || peek || !push.ready || push.on) return "";
@@ -541,6 +572,8 @@ function startPeek(u, quiet) {
     .then(function (s) { if (s.error) throw new Error(s.error); if (quiet && peek !== u) return; peek = u; peekState = s; sheet = null; render(); window.scrollTo(0, 0); })
     .catch(function () { if (!quiet) toast("Couldn't load that screen. Try again."); });
 }
+// The house runs on Arizona time (UTC-7, no daylight saving). Use it even when a phone is in another time zone.
+function azNow() { var n = new Date(); return new Date(n.getTime() + (n.getTimezoneOffset() - 420) * 60000); }
 function topBar(name) {
   var d = new Date();
   return '<div class="top"><h1>' + LOGO + esc(name) + '</h1><div class="right">' + (missButton() || '<span class="date">' + DAYS_LONG[d.getDay()].slice(0, 3) + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + "</span>") + (chatView ? "" : notifButton() + chatButton()) + "</div></div>";
@@ -716,7 +749,7 @@ function stuckCard() {
 }
 function gvacNote() {
   if (!state.gvac) return "";
-  var mine = OWNER[new Date().getDay()] === "garrett";
+  var mine = OWNER[azNow().getDay()] === "garrett";
   return '<div class="card"><p class="note info">By the way, Garrett is on vacation until ' + fmtDate(state.gvac) + ". Completely optional, but if you could run the robots on his days (Saturday, Sunday and Monday), it would be a big help.</p>" +
     (mine ? '<button class="btn ghost" data-act="covered">I ran the robots today</button>' : "") + "</div>";
 }
@@ -996,7 +1029,7 @@ function statusOf(u) {
 }
 function adminButton() { return '<button class="btn danger sm" data-act="sheet" data-sheet="admin">Access admin panel</button>'; }
 function garrettHome() {
-  var t = OWNER[new Date().getDay()], h = topBar("Garrett") + pushCard() + statsCard();
+  var t = OWNER[azNow().getDay()], h = topBar("Garrett") + pushCard() + statsCard();
   var gd = (state.people.garrett || {}).duty || {};
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
   h += missedNotices() + swapCard();
@@ -1019,7 +1052,7 @@ function garrettHome() {
   return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
-  var h = topBar("Admin"), mine = OWNER[new Date().getDay()] === "garrett";
+  var h = topBar("Admin"), mine = OWNER[azNow().getDay()] === "garrett";
   var ro = who !== "garrett";
   h += '<button class="btn line" data-act="adminback">Close admin panel</button>';
   if (ro) h += '<p class="note info">View only. You can see everything here, but only Garrett can send alerts or change things.</p>';
@@ -1037,7 +1070,7 @@ function adminScreen() {
   else if (gdu.due && gdu.status === "pending") h += '<p class="note warn">You still have a robot turn open from ' + (gdu.missed ? "a missed day" : "a moved day") + ".</p>";
   ["brandon", "shawn"].forEach(function (u) {
     var s = statusOf(u), p = state.people[u];
-    if (p.vacationUntil && OWNER[new Date().getDay()] === u) h += '<p class="note warn">' + NAMES[u] + " is on vacation. Run the robots yourself today.</p>";
+    if (p.vacationUntil && OWNER[azNow().getDay()] === u) h += '<p class="note warn">' + NAMES[u] + " is on vacation. Run the robots yourself today.</p>";
     h += '<div class="person"><div class="head"><span class="name">' + NAMES[u] + '</span><span class="pill ' + s.pill + '">' + s.label + '</span></div><p class="small muted">' + s.sub + "</p>";
     if (s.open) h += '<div class="row2"><button class="btn ghost" data-act="nudge" data-u="' + u + '">Remind him now</button><button class="btn ghost" data-act="markdone" data-u="' + u + '">Mark as done</button></div>';
     if (s.cleared) h += '<button class="btn ghost" data-act="unclear" data-u="' + u + '">Undo: put his duties back on</button>';
@@ -1069,7 +1102,7 @@ function adminScreen() {
 }
 
 function weekCard() {
-  var _n = new Date(); if (_n.getHours() < 6) _n.setDate(_n.getDate() - 1); // the app day runs 6 AM to 6 AM
+  var _n = azNow(); if (_n.getHours() < 6) _n.setDate(_n.getDate() - 1); // the app day runs 6 AM to 6 AM
   var t = _n.getDay(), h = '<div class="card"><h3>This week</h3><div class="week">';
   var wk = state && state.week, marks = (wk && wk.marks) || {}, any = false;
   var CHK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
