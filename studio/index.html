@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Studio | Garrett Leake</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{--bg:#0a0a0a;--card:#131313;--line:#262626;--text:#f2f2f2;--muted:#8a8a8a;--green:#4ade80;--red:#f87171;--gold:#e7c873;--blue:#7cb7ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:22px;margin:0}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:26px 0 10px;font-family:ui-monospace,Consolas,monospace}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.muted{color:var(--muted)}.small{font-size:13px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.pinbox{max-width:340px;margin:16vh auto 0;text-align:center}
+input,textarea{width:100%;background:#0d0d0d;color:var(--text);border:1px solid #3a3a3a;border-radius:8px;padding:10px;font:inherit}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button{font:inherit;border-radius:8px;border:1px solid #3a3a3a;background:#1c1c1c;color:var(--text);padding:8px 12px;cursor:pointer}
+button.primary{background:#f2f2f2;color:#0a0a0a;border-color:#f2f2f2}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.reel{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.reel video{width:100%;aspect-ratio:9/16;background:#000;display:block;object-fit:cover}
+.body{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.time{font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted)}
+.cap{white-space:pre-wrap;word-break:break-word}
+.meta{font-size:13px;color:var(--muted)}
+.meta b{color:#cfcfcf;font-weight:600}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-right:4px}
+.p-ok{color:var(--green);border-color:#1f5133}.p-no{color:var(--red);border-color:#5a2424}.p-edit{color:var(--gold);border-color:#5a4a1d}.p-def{color:var(--muted)}.p-done{color:var(--blue);border-color:#1f3a5a}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:8px}
+.acts button{flex:1;min-width:80px}
+.note{background:#0f0f0f;border:1px dashed #333;border-radius:8px;padding:8px;font-size:13px;white-space:pre-wrap}
+.editbox{display:none;flex-direction:column;gap:6px}.editbox.open{display:flex}
+.err{color:var(--red)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#f2f2f2;color:#0a0a0a;padding:10px 16px;border-radius:999px;font-weight:600;display:none}
+.empty{padding:20px;text-align:center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"><p class="muted">Loading…</p></main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+var API = "https://script.google.com/macros/s/AKfycbzZr1CPr1NVYPxyGmjKgI5Ccrif4UFgegdOVVHP33S7ixOGpfrUTETAibl42dtIOk2fuw/exec";
+var pin = "", data = null, busy = false, openEdit = {};
+function store(k, v) { try { if (v === undefined) return sessionStorage.getItem("studio_" + k); if (v === null) sessionStorage.removeItem("studio_" + k); else sessionStorage.setItem("studio_" + k, v); } catch (e) { return null; } }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
+function toast(t) { var el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = "none"; }, 2600); }
+function call(body) {
+  return fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+var app = document.getElementById("app");
+
+function pinScreen(pinSet, err) {
+  app.innerHTML = '<div class="box pinbox"><h1>Studio</h1><p class="muted">' + (pinSet ? "Enter your PIN to see the planned reels." : "First time here. Pick a PIN (4 to 8 digits). You'll use it every time.") + '</p>' +
+    '<label class="sr" for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8">' +
+    (err ? '<p class="err">' + esc(err) + '</p>' : '') +
+    '<p><button class="primary" id="go">' + (pinSet ? "Unlock" : "Set PIN") + '</button></p></div>';
+  var inp = document.getElementById("pin"); inp.focus();
+  function go() {
+    pin = inp.value.trim(); if (!pin) return;
+    document.getElementById("go").disabled = true;
+    call({ action: pinSet ? "list" : "setpin", pin: pin }).then(function (r) {
+      if (!r.ok) { pin = ""; return pinScreen(pinSet, r.error === "locked" ? "Too many tries. Wait 15 minutes." : r.error === "wrong pin" ? "That PIN didn't work." : "Use 4 to 8 digits."); }
+      store("pin", pin); data = r.data; render();
+    }).catch(function () { pinScreen(pinSet, "Couldn't reach the server. Try again."); });
+  }
+  document.getElementById("go").onclick = go;
+  inp.onkeydown = function (e) { if (e.key === "Enter") go(); };
+}
+
+function fmtDay(s) { var d = new Date(s.slice(0, 10) + "T12:00:00"); return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }); }
+function fmtTime(s) { var h = +s.slice(11, 13), m = s.slice(14, 16); return ((h + 11) % 12 + 1) + ":" + m + (h < 12 ? " AM" : " PM"); }
+function pill(it) {
+  if (it.past) return '<span class="pill p-done">Posted</span>';
+  if (it.decision === "approved") return '<span class="pill p-ok">Approved</span>';
+  if (it.decision === "declined") return '<span class="pill p-no">Declined' + (it.applied ? ", replaced" : ", will be replaced") + '</span>';
+  if (it.decision === "edit") return '<span class="pill p-edit">Edits ' + (it.applied ? "made" : "requested") + '</span>';
+  return '<span class="pill p-def">Approved by default</span>';
+}
+function card(it) {
+  var h = '<article class="reel" aria-label="Reel for ' + esc(fmtDay(it.publish_az) + " " + fmtTime(it.publish_az)) + '">';
+  h += '<video src="' + esc(it.video_url) + '" controls playsinline preload="metadata"></video><div class="body">';
+  h += '<div class="time">' + esc(fmtTime(it.publish_az)) + ' Arizona</div><div>' + pill(it) + (it.kind ? '<span class="pill">' + esc(it.kind) + '</span>' : '') + '</div>';
+  h += '<div class="cap">' + esc(it.caption) + '</div>';
+  if (it.screen_text) h += '<div class="meta"><b>Text on video:</b> ' + esc(it.screen_text) + '</div>';
+  if (it.music) h += '<div class="meta"><b>Song:</b> ' + esc(it.music) + (it.past ? '' : '<br><span class="small">Instagram adds the song when the reel posts, so this preview plays without it.</span>') + '</div>';
+  if (it.note) h += '<div class="note">Your note: ' + esc(it.note) + '</div>';
+  if (it.applied) h += '<div class="note">Done: ' + esc(it.applied) + '</div>';
+  if (!it.past) {
+    h += '<div class="editbox' + (openEdit[it.id] ? " open" : "") + '" id="eb-' + esc(it.id) + '"><label class="small muted" for="tx-' + esc(it.id) + '">What should change?</label><textarea id="tx-' + esc(it.id) + '" rows="3" placeholder="e.g. new caption, quieter music, cut the first 2 seconds"></textarea><button class="primary" data-act="sendedit" data-id="' + esc(it.id) + '">Send edits</button></div>';
+    h += '<div class="acts"><button data-act="approved" data-id="' + esc(it.id) + '">Approve</button><button data-act="declined" data-id="' + esc(it.id) + '">Decline</button><button data-act="edit" data-id="' + esc(it.id) + '">Make edits</button>';
+    if (it.decision) h += '<button data-act="clear" data-id="' + esc(it.id) + '">Undo</button>';
+    h += '</div>';
+  }
+  return h + '</div></article>';
+}
+function render() {
+  var items = (data && data.items) || [], days = {}, order = [];
+  items.forEach(function (it) { var d = it.publish_az.slice(0, 10); if (!days[d]) { days[d] = []; order.push(d); } days[d].push(it); });
+  var up = items.filter(function (i) { return !i.past; }).length;
+  var h = '<div class="top"><div><h1>Studio</h1><p class="muted small">' + up + ' reel' + (up === 1 ? '' : 's') + ' planned. Anything you don\'t touch counts as approved. Your changes are picked up before the first reel each morning and again at 9:40 PM.</p></div><div><button id="refresh">Refresh</button> <button id="lock">Lock</button></div></div>';
+  if (!items.length) h += '<div class="box empty muted">Nothing planned yet.</div>';
+  order.forEach(function (d) { h += '<h2>' + esc(fmtDay(d)) + '</h2><div class="grid">' + days[d].map(card).join("") + '</div>'; });
+  app.innerHTML = h;
+  document.getElementById("refresh").onclick = function () { load(); };
+  document.getElementById("lock").onclick = function () { pin = ""; store("pin", null); start(); };
+}
+app.addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-act]"); if (!b || busy) return;
+  var id = b.getAttribute("data-id"), act = b.getAttribute("data-act");
+  if (act === "edit") { openEdit[id] = !openEdit[id]; document.getElementById("eb-" + id).classList.toggle("open"); if (openEdit[id]) document.getElementById("tx-" + id).focus(); return; }
+  var note = "";
+  if (act === "sendedit") { note = document.getElementById("tx-" + id).value.trim(); if (!note) { toast("Type what to change first."); return; } act = "edit"; }
+  busy = true; b.disabled = true;
+  call({ action: "decide", pin: pin, id: id, decision: act, note: note }).then(function (r) {
+    busy = false;
+    if (!r.ok) { toast(r.error || "Didn't save."); b.disabled = false; return; }
+    openEdit[id] = false; data = r.data; render();
+    toast(act === "approved" ? "Approved" : act === "declined" ? "Declined. It will be replaced." : act === "edit" ? "Edits sent" : "Undone");
+  }).catch(function () { busy = false; b.disabled = false; toast("Couldn't reach the server."); });
+});
+function load() {
+  call({ action: "list", pin: pin }).then(function (r) {
+    if (!r.ok) { pin = ""; store("pin", null); return start(r.error === "wrong pin" ? "Enter your PIN again." : ""); }
+    data = r.data; render();
+  }).catch(function () { app.innerHTML = '<p class="err">Couldn\'t reach the server. Check your connection and refresh.</p>'; });
+}
+function start(err) {
+  pin = store("pin") || "";
+  if (pin) return load();
+  call({ action: "status" }).then(function (r) { pinScreen(r.pinSet, err); }).catch(function () { app.innerHTML = '<p class="err">Couldn\'t reach the server. Refresh to try again.</p>'; });
+}
+start();
+</script>
+</body>
+</html>
