@@ -904,7 +904,8 @@ function swapTomorrowCard() {
   return '<div class="card"><h3>Not here tomorrow?</h3><p class="small muted">Tomorrow is your robot day. If you will be away, ask someone to switch days with you.</p><button class="btn ghost" data-act="sheet" data-sheet="swapt">I won\'t be here tomorrow. Request to switch my day</button></div>';
 }
 function swapToName(sw) { return sw.to === "any" ? "anyone available" : NAMES[sw.to]; }
-function swapCanAnswer(sw) { return !!sw && sw.status === "pending" && who !== sw.from && (sw.to === who || sw.to === "any") && !((sw.declined || {})[who]); }
+function onVacation(u) { return u === "garrett" ? !!state.gvac : !!((state.people[u] || {}).vacationUntil); }
+function swapCanAnswer(sw) { return !!sw && sw.status === "pending" && who !== sw.from && (sw.to === who || sw.to === "any") && !((sw.declined || {})[who]) && !onVacation(who); }
 function hasOpenTurn(u) { var d = ((state.people[u] || {}).duty) || {}; return d.due && d.status === "pending"; }
 function swapAskText(sw) {
   var f = NAMES[sw.from];
