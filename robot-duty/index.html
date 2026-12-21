@@ -866,11 +866,11 @@ function money(x) { return "$" + (Math.round(x * 100) % 100 === 0 ? x.toFixed(0)
 function cleanerSplitHtml(c) {
   var sp = cleanerSplit(c);
   return '<div style="border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:6px">' +
-    '<p class="small" style="margin:0"><b>' + (c.over ? "Who pays what" : "Who would pay what right now") + '</b> <span class="muted">(about $' + CLEAN_BILL + " a month)</span></p>" +
+    '<p class="small" style="margin:0"><b>' + (c.over ? "Who pays what" : "Who would pay what right now") + '</b> <span class="muted">(estimated $' + CLEAN_BILL + " a month)</span></p>" +
     ["garrett", "brandon", "shawn"].map(function (u) {
-      return '<p style="margin:0;display:flex;justify-content:space-between;gap:10px' + (u === who ? ";font-weight:700" : "") + '"><span>' + NAMES[u] + (u === who ? " (you)" : "") + ' <span class="small muted">' + (u === "garrett" ? "matches most missed" : c.people[u].missed + " missed") + "</span></span><span style=\"white-space:nowrap\">" + money(sp[u].amt) + " \u00b7 " + sp[u].pct + "%</span></p>";
+      return '<p style="margin:0;display:flex;justify-content:space-between;gap:10px' + (u === who ? ";font-weight:700" : "") + '"><span>' + NAMES[u] + (u === who ? " (you)" : "") + ' <span class="small muted">' + (u === "garrett" ? "matches most missed" : c.people[u].missed + " missed") + "</span></span><span style=\"white-space:nowrap\"><b style=\"font-size:18px\">" + sp[u].pct + "%</b> <span class=\"small muted\" style=\"font-weight:400\">est. $" + Math.round(sp[u].amt) + "</span></span></p>";
     }).join("") +
-    '<p class="small muted" style="margin:0">Garrett and whoever missed the most days pay the same. Whoever missed the least pays less. It keeps updating until the end of the month.</p></div>';
+    '<p class="small muted" style="margin:0">Garrett and whoever missed the most days pay the same. Whoever missed the least pays less. It keeps updating until the end of the month. Dollar amounts are estimates until the real bill is known.</p></div>';
 }
 function cleanerCard() {
   var c = state && state.cleaner; if (!c || !c.people) return "";
