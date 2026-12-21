@@ -850,8 +850,27 @@ function calDetail(iso) {
 }
 function cleanerRuleText(c) {
   var q = c.start.split("-"), first = +q[2] === 1;
-  return c.over ? "<b>Over the limit this month.</b> As per our lease, Garrett is hiring professional cleaners, and about $50 each gets added to rent."
-    : "As per our lease, if there are <b>more than " + c.limit + " missed days in a month, total between all three of us</b>, Garrett hires professional cleaners that month and about <b>$50 each</b> gets added to rent (the cost is split between the three of us). " + (first ? "The count resets on the 1st of every month." : "This month counts from " + fmtDate(c.start).split(",")[1].trim() + ". After that it resets on the 1st of every month.");
+  return c.over ? "<b>Over the limit this month.</b> As per our lease, Garrett is hiring professional cleaners, and the cost (about $" + CLEAN_BILL + ") gets added to rent, split by missed days."
+    : "As per our lease, if there are <b>more than " + c.limit + " missed days in a month, total between all three of us</b>, Garrett hires professional cleaners that month and the cost (about <b>$" + CLEAN_BILL + "</b>) gets added to rent, <b>split by missed days</b>. " + (first ? "The count resets on the 1st of every month." : "This month counts from " + fmtDate(c.start).split(",")[1].trim() + ". After that it resets on the 1st of every month.");
+}
+var CLEAN_BILL = 150;
+// Split of the cleaner bill: Garrett always pays the same as whichever roommate missed more days; the one who missed fewer pays less, scaled by missed days. A tie (or nobody missing) is an even three-way split.
+function cleanerSplit(c) {
+  var mb = +((c.people.brandon || {}).missed) || 0, ms = +((c.people.shawn || {}).missed) || 0, top = Math.max(mb, ms);
+  var w = (top === 0 || mb === ms) ? { garrett: 1, brandon: 1, shawn: 1 } : { garrett: top, brandon: mb, shawn: ms };
+  var sum = w.garrett + w.brandon + w.shawn, out = {};
+  ["garrett", "brandon", "shawn"].forEach(function (u) { out[u] = { amt: Math.round(CLEAN_BILL * w[u] / sum * 100) / 100, pct: Math.round(w[u] / sum * 100) }; });
+  return out;
+}
+function money(x) { return "$" + (Math.round(x * 100) % 100 === 0 ? x.toFixed(0) : x.toFixed(2)); }
+function cleanerSplitHtml(c) {
+  var sp = cleanerSplit(c);
+  return '<div style="border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:6px">' +
+    '<p class="small" style="margin:0"><b>' + (c.over ? "Who pays what" : "Who would pay what right now") + '</b> <span class="muted">(about $' + CLEAN_BILL + " a month)</span></p>" +
+    ["garrett", "brandon", "shawn"].map(function (u) {
+      return '<p style="margin:0;display:flex;justify-content:space-between;gap:10px' + (u === who ? ";font-weight:700" : "") + '"><span>' + NAMES[u] + (u === who ? " (you)" : "") + ' <span class="small muted">' + (u === "garrett" ? "matches most missed" : c.people[u].missed + " missed") + "</span></span><span style=\"white-space:nowrap\">" + money(sp[u].amt) + " \u00b7 " + sp[u].pct + "%</span></p>";
+    }).join("") +
+    '<p class="small muted" style="margin:0">Garrett and whoever missed the most days pay the same. Whoever missed the least pays less. It keeps updating until the end of the month.</p></div>';
 }
 function cleanerCard() {
   var c = state && state.cleaner; if (!c || !c.people) return "";
@@ -860,6 +879,7 @@ function cleanerCard() {
     '<p style="margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font-size:22px;color:' + col + '">' + c.total + " of " + c.limit + ' missed days</b><span class="small muted">all three of us</span></p>' +
     '<div style="height:10px;border-radius:99px;background:var(--line);overflow:hidden"><div style="height:100%;width:' + pct + "%;background:" + col + '"></div></div>' +
     '<p class="small muted" style="margin:0">' + ["brandon", "shawn", "garrett"].map(function (u) { return NAMES[u] + " " + c.people[u].missed; }).join(" \u00b7 ") + "</p>" +
+    cleanerSplitHtml(c) +
     '<p class="small">' + cleanerRuleText(c) + "</p>" +
     '<p class="small muted" style="margin:0">Only missed days (red X) count. Moved days and not-home days do <b>not</b> count.</p>' +
     '<p class="small muted" style="margin:0">As per Section 9 of our lease agreement: "Maintenance and cleanliness of carpets and flooring are tenants\' responsibility during occupancy, when moving, and at their own expense. Tenants are encouraged to use professional cleaning services."</p>' +
