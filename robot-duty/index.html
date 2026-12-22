@@ -488,6 +488,7 @@ var ERR_TEXT = {
   pin: "That needs your admin PIN. Open the admin panel, enter the PIN, then try again.",
   locked: "Too many wrong PIN tries. PIN entry is paused for up to an hour.",
   busy: "Someone already has a request open. Try again once it's answered.",
+  limit: "You've used all of your \"I wasn't home\" fixes for this month.",
   ask: "That change needs Garrett's approval. Open Fix a past day and send it as a request.",
   who: "That isn't available right now. The screen was refreshed, so check it and try again.",
   date: "That date doesn't work. Pick a different day.",
@@ -1235,13 +1236,15 @@ function openSheet(kind) {
     var fu = fixUser || who, fl = fixList(fu).sort(function (x, y) { return x.d < y.d ? 1 : -1; }), mine = fu === who;
     h = "<h2>Fix a past day" + (mine ? "" : " for " + NAMES[fu]) + '</h2><p class="muted">' + (mine ? (who === "garrett" ? "These are your turn days from the last 7 days. Tap a day to change what it counts as. You can change it back any time." : "These are your turn days from the last 7 days. Tap a day and pick what really happened. It goes to Garrett, who checks the robots\' cleaning log and approves or declines it.") : NAMES[fu] + "'s turn days from the last 7 days. He is told about each change.") + "</p>";
     if (!fl.length) h += '<p class="note info">No turn days in the last 7 days.</p>';
+    var awayMax = state.fixAwayMax || 4, awayLeft = state.fixAwayLeft == null ? awayMax : state.fixAwayLeft;
     fl.forEach(function (e) {
       var op = fixOpen === e.d, ask = mine && who !== "garrett", rq = ask ? myFixReq(e.d) : null;
       h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + esc(e.d) + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + (rq ? "Waiting for approval" : FIXLAB[e.s]) + (op ? " \u25B4" : " \u25BE") + "</small></button>";
       if (op && rq) h += '<div class="fixopts"><p class="note warn" style="margin:0"><b>Waiting for approval:</b> ' + FIXLAB[e.s] + " \u2192 " + FIXLAB[rq.s] + ". " + WAIT_TEXT + '</p><button class="btn ghost" data-act="fixcancel" data-id="' + esc(String(rq.id)) + '">Cancel this request</button></div>';
-      if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">' + (rq ? "Or change your request for " : ask ? "Ask to change " : "Change ") + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s && !(rq && rq.s === k); }).map(function (k) {
+      if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">' + (rq ? "Or change your request for " : ask ? "Ask to change " : "Change ") + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s && !(rq && rq.s === k) && !(ask && k === "pushed") && !(ask && k === "away" && awayLeft <= 0); }).map(function (k) {
         var lab = mine ? { done: "I did it", pushed: "I moved it to the next day", away: "I wasn\'t home", missed: "I missed it" }[k] : FIXLAB[k];
-        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="' + (ask && k !== "missed" ? "fixreq" : "setday") + '" data-date="' + esc(e.d) + '" data-s="' + esc(k) + '">' + lab + "</button>"; }).join("") + "</div>";
+        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="' + (ask && k !== "missed" ? "fixreq" : "setday") + '" data-date="' + esc(e.d) + '" data-s="' + esc(k) + '">' + lab + "</button>"; }).join("") +
+        (ask && e.s !== "away" ? '<p class="small muted" style="margin:0">' + (awayLeft > 0 ? "\u201CI wasn\'t home\u201D fixes left this month: " + awayLeft + " of " + awayMax + "." : "You\'ve used all " + awayMax + " \u201CI wasn\'t home\u201D fixes this month.") + " If you can\'t do a turn, say so in the app that day instead.</p>" : "") + "</div>";
     });
   }
   if (kind === "month") { if (!state.month || !state.cleaner) return; var keepTop = (document.querySelector("#overlay .sheet") || {}).scrollTop || 0; h = monthSheet(); setTimeout(function () { var sh = document.querySelector("#overlay .sheet"); if (sh && sheet === "month") sh.scrollTop = keepTop; }, 0); }
