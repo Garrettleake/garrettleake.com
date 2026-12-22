@@ -487,6 +487,7 @@ var ERR_TEXT = {
   pin: "That needs your admin PIN. Open the admin panel, enter the PIN, then try again.",
   locked: "Too many wrong PIN tries. PIN entry is paused for up to an hour.",
   busy: "Someone already has a request open. Try again once it's answered.",
+  ask: "That change needs Garrett's approval. Open Fix a past day and send it as a request.",
   who: "That isn't available right now. The screen was refreshed, so check it and try again.",
   date: "That date doesn't work. Pick a different day.",
   done: "That's already taken care of.",
@@ -558,7 +559,7 @@ function render() {
   if (DEMO) h += demoPanel();
   el.innerHTML = h;
   loadPhotos();
-  if (!peek) { msgPopup(); swapPopup(); tradePopup(); dayPopup(); }
+  if (!peek) { msgPopup(); fixPopup(); swapPopup(); tradePopup(); dayPopup(); }
 }
 var peek = null, peekState = null;
 function peekBar() {
@@ -967,6 +968,27 @@ function dayPopup() {
   if (d.remindAtTs && d.remindAtTs > Date.now() && !d.remindSent) return;
   dayPopShown = true; openSheet("myday");
 }
+// Past-day fix requests: roommates ask, Garrett checks the cleaning log and approves or declines.
+var fixPopSeen = null;
+function fixReqs() { return (state && state.fixreqs) || []; }
+function myFixReq(d) { return fixReqs().filter(function (r) { return r.u === who && r.date === d; })[0] || null; }
+function fixReqSig() { return fixReqs().map(function (r) { return r.id; }).join(","); }
+var WAIT_TEXT = "Garrett will check the robots\' cleaning log and approve or decline it. If you did it on a different day, change your request or contact Garrett.";
+function fixReqRows() {
+  var owner = state.level === "owner";
+  return fixReqs().map(function (r) {
+    return '<div style="border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:8px"><p style="margin:0"><b>' + esc(NAMES[r.u] || r.u) + "</b> \u00b7 " + fmtDate(r.date) + '<br><span class="small muted">' + (FIXLAB[r.from] || "") + " \u2192 </span><b>" + (FIXLAB[r.s] || "") + "</b></p>" +
+      (owner ? '<div class="row2"><button class="btn primary" data-act="fixapprove" data-id="' + esc(String(r.id)) + '">Approve</button><button class="btn ghost" data-act="fixdecline" data-id="' + esc(String(r.id)) + '">Decline</button></div>' : "") + "</div>";
+  }).join("") + (owner ? "" : '<p class="note info">Approving or declining needs your admin PIN.</p><button class="btn primary" data-act="sheet" data-sheet="admin">Open admin panel</button>');
+}
+function fixReqCard() {
+  if (who !== "garrett" || !fixReqs().length) return "";
+  return '<div class="card" style="border:2px solid var(--warn)"><h3>Past-day requests \u00b7 ' + fixReqs().length + '</h3><p class="small muted" style="margin:0">Check the robots\' cleaning log for that day, then approve or decline. They are told either way.</p>' + fixReqRows() + "</div>";
+}
+function fixPopup() {
+  if (who !== "garrett" || !setupDone || sheet || adminView || !fixReqs().length || fixPopSeen === fixReqSig()) return;
+  openSheet("fixreqs");
+}
 function swapPopup() {
   var sw = state && state.swap;
   if (!who || !setupDone || sheet || !swapCanAnswer(sw)) return;
@@ -999,7 +1021,9 @@ function manageCard() {
 }
 function forgotCard() {
   if (!state || !(state.fix || state.claim)) return "";
-  return '<div class="card"><h3>Fix a past day</h3><p class="small muted">Did the robots and forgot to tap Done, weren\'t home, or tapped the wrong thing? You can change any of your turn days from the last 7 days.</p><button class="btn ghost" data-act="sheet" data-sheet="didit">Fix a past day</button></div>';
+  return '<div class="card"><h3>Fix a past day</h3><p class="small muted">Did the robots and forgot to tap Done, weren\'t home, or tapped the wrong thing? You can change any of your turn days from the last 7 days.' + (who === "garrett" ? "" : " Garrett approves each change.") + "</p>" +
+    fixReqs().filter(function (r) { return r.u === who; }).map(function (r) { return '<p class="note warn" style="margin:0"><b>Waiting for approval:</b> ' + fmtDate(r.date) + ", " + (FIXLAB[r.from] || "") + " \u2192 " + (FIXLAB[r.s] || "") + ". " + WAIT_TEXT + "</p>"; }).join("") +
+    '<button class="btn ghost" data-act="sheet" data-sheet="didit">Fix a past day</button></div>';
 }
 function missedNotices() {
   var ns = (state && state.notices) || []; if (who !== "garrett" || !ns.length) return "";
@@ -1053,7 +1077,7 @@ function garrettHome() {
   var t = OWNER[azNow().getDay()], h = topBar("Garrett") + pushCard() + statsCard();
   var gd = (state.people.garrett || {}).duty || {};
   var open = !state.gvac && gd.status !== "done" && gd.status !== "pushed" && gd.status !== "away" && gd.due;
-  h += missedNotices() + swapCard();
+  h += fixReqCard() + missedNotices() + swapCard();
   h += '<div class="card focus">';
   if (state.gvac) h += (gd.status === "done" && gd.due ? doneCard(gd) + HR : "") + '<span class="pill info">On vacation</span><h2>You are away until ' + fmtDate(state.gvac) + '</h2><p class="muted">Brandon and Shawn have a note asking them to cover your days if they can.</p>';
   else if (gd.status === "done") h += '<div class="done-mark">' + ICON_CHECK + '</div><h2>Done. Thanks!</h2><p class="muted">Marked done at ' + fmtTime(gd.doneAt) + '. No more reminders today.</p><button class="linkbtn" data-act="undo" style="align-self:flex-start">Tapped it by mistake? Undo</button>';
@@ -1074,6 +1098,7 @@ function garrettHome() {
 }
 function adminScreen() {
   var h = topBar("Admin"), mine = OWNER[azNow().getDay()] === "garrett";
+  h += fixReqCard();
   var ro = who !== "garrett";
   h += '<button class="btn line" data-act="adminback">Close admin panel</button>';
   if (ro) h += '<p class="note info">View only. You can see everything here, but only Garrett can send alerts or change things.</p>';
@@ -1201,16 +1226,21 @@ function openSheet(kind) {
       }).join("") +
       (ch.length > 1 ? '<button class="btn ghost" data-act="swapreq" data-kind="' + k + '" data-to="any">Ask anyone who is available</button><p class="small muted" style="margin-top:-6px">Both get asked. The first one to say yes takes it.</p>' : "");
   }
+  if (kind === "fixreqs") {
+    var nq = fixReqs().length; if (!nq) return;
+    h = "<h2>" + (nq === 1 ? esc(NAMES[fixReqs()[0].u] || "") + " asked to fix a past day" : nq + " requests to fix a past day") + '</h2><p class="muted">Check the robots\' cleaning log for that day, then approve or decline. They are told either way.</p>' + fixReqRows();
+  }
   if (kind === "didit") {
     var fu = fixUser || who, fl = fixList(fu).sort(function (x, y) { return x.d < y.d ? 1 : -1; }), mine = fu === who;
-    h = "<h2>Fix a past day" + (mine ? "" : " for " + NAMES[fu]) + '</h2><p class="muted">' + (mine ? "These are your turn days from the last 7 days. Tap a day to change what it counts as. You can change it back any time." + (who === "garrett" ? "" : " Garrett is told about each change.") : NAMES[fu] + "'s turn days from the last 7 days. He is told about each change.") + "</p>";
+    h = "<h2>Fix a past day" + (mine ? "" : " for " + NAMES[fu]) + '</h2><p class="muted">' + (mine ? (who === "garrett" ? "These are your turn days from the last 7 days. Tap a day to change what it counts as. You can change it back any time." : "These are your turn days from the last 7 days. Tap a day and pick what really happened. It goes to Garrett, who checks the robots\' cleaning log and approves or declines it.") : NAMES[fu] + "'s turn days from the last 7 days. He is told about each change.") + "</p>";
     if (!fl.length) h += '<p class="note info">No turn days in the last 7 days.</p>';
     fl.forEach(function (e) {
-      var op = fixOpen === e.d;
-      h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + esc(e.d) + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + FIXLAB[e.s] + (op ? " \u25B4" : " \u25BE") + "</small></button>";
-      if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">Change ' + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s; }).map(function (k) {
+      var op = fixOpen === e.d, ask = mine && who !== "garrett", rq = ask ? myFixReq(e.d) : null;
+      h += '<button class="btn ' + (op ? "line" : "ghost") + ' fixrow" data-act="fixopen" data-date="' + esc(e.d) + '" aria-expanded="' + op + '"><span>' + fmtDate(e.d) + "</span><small>" + (rq ? "Waiting for approval" : FIXLAB[e.s]) + (op ? " \u25B4" : " \u25BE") + "</small></button>";
+      if (op && rq) h += '<div class="fixopts"><p class="note warn" style="margin:0"><b>Waiting for approval:</b> ' + FIXLAB[e.s] + " \u2192 " + FIXLAB[rq.s] + ". " + WAIT_TEXT + '</p><button class="btn ghost" data-act="fixcancel" data-id="' + esc(String(rq.id)) + '">Cancel this request</button></div>';
+      if (op) h += '<div class="fixopts"><p class="small muted" style="margin:0">' + (rq ? "Or change your request for " : ask ? "Ask to change " : "Change ") + fmtDate(e.d) + " to:</p>" + ["done", "pushed", "away", "missed"].filter(function (k) { return k !== e.s && !(rq && rq.s === k); }).map(function (k) {
         var lab = mine ? { done: "I did it", pushed: "I moved it to the next day", away: "I wasn\'t home", missed: "I missed it" }[k] : FIXLAB[k];
-        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="setday" data-date="' + esc(e.d) + '" data-s="' + esc(k) + '">' + lab + "</button>"; }).join("") + "</div>";
+        return '<button class="btn ' + (k === "done" ? "primary" : "ghost") + '" data-act="' + (ask && k !== "missed" ? "fixreq" : "setday") + '" data-date="' + esc(e.d) + '" data-s="' + esc(k) + '">' + lab + "</button>"; }).join("") + "</div>";
     });
   }
   if (kind === "month") { if (!state.month || !state.cleaner) return; var keepTop = (document.querySelector("#overlay .sheet") || {}).scrollTop || 0; h = monthSheet(); setTimeout(function () { var sh = document.querySelector("#overlay .sheet"); if (sh && sheet === "month") sh.scrollTop = keepTop; }, 0); }
@@ -1311,7 +1341,7 @@ function openSheet(kind) {
   }
   document.getElementById("overlay").innerHTML = '<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">' + h + (kind === "swapask" || kind === "myday" || kind === "tradeask" || kind === "tradeoffered" || kind === "popmsg" ? "" : '<button class="btn ghost" data-act="close">' + (kind === "didit" || kind === "month" ? "Close" : "Cancel") + "</button>") + "</div></div>";
 }
-function closeSheet() { if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
+function closeSheet() { if (sheet === "fixreqs") fixPopSeen = fixReqSig(); if (sheet === "swapask" && state && state.swap) swapPopSeen = state.swap.at; sheet = null; document.getElementById("overlay").innerHTML = ""; }
 var toastTimer;
 function toast(t) {
   var o = document.querySelector(".toast"); if (o) o.remove();
@@ -1381,6 +1411,10 @@ document.addEventListener("click", function (e) {
   if (a === "awayoff") return act({ action: "awayoff", u: who }, "Got it. Your turn is back on.");
   if (a === "gonetoggle") { var gx = goneSel.indexOf(b.dataset.date); if (gx >= 0) goneSel.splice(gx, 1); else goneSel.push(b.dataset.date); openSheet("gone"); return; }
   if (a === "gonesave") { var gs = goneSel.slice(); goneSel = null; return act({ action: "gone", u: who, dates: gs }, gs.length ? "Saved your away days." : "Cleared your away days."); }
+  if (a === "fixreq") return act({ action: "fixreq", u: who, date: b.dataset.date, s: b.dataset.s }, "Sent to Garrett. Waiting for approval.", "didit");
+  if (a === "fixcancel") return act({ action: "fixcancel", u: who, id: b.dataset.id }, "Request cancelled.", "didit");
+  if (a === "fixapprove") return act({ action: "fixapprove", u: who, id: b.dataset.id }, "Approved. He will be told.");
+  if (a === "fixdecline") return act({ action: "fixdecline", u: who, id: b.dataset.id }, "Declined. He will be told.");
   if (a === "fixopen") { fixOpen = fixOpen === b.dataset.date ? null : b.dataset.date; openSheet("didit"); return; }
   if (a === "setday") return act({ action: "setday", u: fixUser || who, date: b.dataset.date, s: b.dataset.s }, "Changed to " + FIXLAB[b.dataset.s].toLowerCase() + ".", "didit");
   if (a === "settime") { document.getElementById("when").value = b.dataset.t; return; }
@@ -1423,7 +1457,7 @@ document.addEventListener("click", function (e) {
   if (a === "push") return enablePush();
 });
 document.addEventListener("input", function (e) { if (e.target && e.target.id === "chattext") chatDraft = e.target.value; });
-document.addEventListener("visibilitychange", function () { if (document.hidden) return; swapPopSeen = null; dayPopShown = false; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
+document.addEventListener("visibilitychange", function () { if (document.hidden) return; swapPopSeen = null; fixPopSeen = null; dayPopShown = false; clearBadge(); checkTapParam(); if (who && !DEMO && !sheet) load(); });
 
 /* ---------- notifications (only runs once the app is connected) ---------- */
 function initPush() {
