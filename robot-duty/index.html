@@ -358,6 +358,7 @@ function chatAdminCard() {
 }
 var notifyState = "";
 var stuckWhich = "downstairs";
+function stuckName(u) { return u === "any" ? "Brandon and Shawn" : NAMES[u]; }
 var DEMO_PIN = "";
 var setupDone = store("setup") === "done";
 var step = store("step") || "guide";
@@ -464,7 +465,7 @@ function demoAct(a) {
   if (a.action === "problemdone") { demoSetup.problems.splice(a.i, 1); }
   if (a.action === "gvac") { demoSetup.gvac = a.date; log("Garrett is on vacation until " + fmtDate(a.date) + "."); }
   if (a.action === "gvacoff") { demoSetup.gvac = null; log("Garrett is back from vacation."); }
-  if (a.action === "stuck") { demoSetup.stuck = { u: a.u, which: a.which, at: Date.now() }; demoSetup[a.u].lastNotifSentAt = Date.now(); log("Garrett told " + n + " the " + a.which + " robot is stuck."); }
+  if (a.action === "stuck") { demoSetup.stuck = { u: a.u, which: a.which, at: Date.now() }; if (demoSetup[a.u]) demoSetup[a.u].lastNotifSentAt = Date.now(); log("Garrett told " + stuckName(a.u) + " the " + a.which + " robot is stuck."); }
   if (a.action === "stuckclear") { demoSetup.stuck = null; log(a.u === "garrett" ? "Garrett cleared the stuck robot alert." : n + " fixed the stuck robot."); }
   if (a.action === "covered") { log(n + " ran the robots for Garrett."); }
   s.swap = demoSetup.swap; s.gvac = demoSetup.gvac; s.stuck = demoSetup.stuck || null; s.problems = demoSetup.problems || [];
@@ -745,8 +746,8 @@ function roommateScreen() {
   return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + '<button class="linkbtn" data-act="sheet" data-sheet="problem" style="align-self:center">Report a problem with a robot</button>' + footer() + adminButton();
 }
 function stuckCard() {
-  if (!state.stuck || state.stuck.u !== who) return "";
-  return '<div class="card"><p class="note bad">Garrett says the ' + esc(state.stuck.which) + ' robot got stuck. Please free it and start it again.</p><button class="btn primary" data-act="stuckclear">I fixed it</button></div>';
+  if (!state.stuck || who === "garrett" || (state.stuck.u !== who && state.stuck.u !== "any")) return "";
+  return '<div class="card"><p class="note bad">Garrett says the ' + esc(state.stuck.which) + ' robot got stuck. ' + (state.stuck.u === "any" ? "Whoever is available, please free it and start it again." : "Please free it and start it again.") + '</p><button class="btn primary" data-act="stuckclear">I fixed it</button></div>';
 }
 function gvacNote() {
   if (!state.gvac) return "";
@@ -1035,7 +1036,7 @@ function missedNotices() {
 }
 function garrettNotices() {
   var h = "", sw = state.swap;
-  if (state.stuck) h += '<div class="card"><p class="note warn">' + NAMES[state.stuck.u] + " was told the " + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
+  if (state.stuck) h += '<div class="card"><p class="note warn">' + stuckName(state.stuck.u) + (state.stuck.u === "any" ? " were told the " : " was told the ") + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + '). Not fixed yet.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   if (sw) {
     var f = NAMES[sw.from], t = swapToName(sw);
     h += '<div class="card">' + (sw.status === "no" ? '<p class="note bad">' + f + " asked to swap days and " + t + " can't, so neither of them can do the robots today.</p>"
@@ -1093,7 +1094,7 @@ function garrettHome() {
   else h += '<span class="pill plain">Day off</span><h2>No robot duty today</h2><p class="muted">' + NAMES[t] + " has the robots today. Your next turn is " + nextTurn("garrett") + ".</p>";
   h += state.gvac ? '<button class="btn ghost" data-act="gvacoff">I\'m back</button>' : moreOptions(open);
   h += "</div>";
-  if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + NAMES[state.stuck.u] + " the " + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + '). Waiting for him to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
+  if (state.stuck) h += '<div class="card"><p class="note warn">You told ' + stuckName(state.stuck.u) + " the " + esc(state.stuck.which) + " robot is stuck (" + fmtTime(state.stuck.at) + "). Waiting for " + (state.stuck.u === "any" ? "one of them" : "him") + ' to fix it.</p><button class="btn ghost" data-act="stuckclear">Clear it</button></div>';
   return h + tradeCard() + forgotCard() + weekCard() + rewardCard() + pushCard() + (state.stuck ? "" : '<button class="linkbtn" data-act="sheet" data-sheet="stuck" style="align-self:center">A robot is stuck</button>') + footer() + adminButton();
 }
 function adminScreen() {
@@ -1301,7 +1302,8 @@ function openSheet(kind) {
     h = '<h2>Which robot is stuck?</h2><div class="seg" style="grid-template-columns:1fr 1fr" role="group" aria-label="Which robot">' +
       ["downstairs", "upstairs"].map(function (w) { return '<button data-act="which" data-w="' + w + '" aria-pressed="' + (stuckWhich === w) + '">' + w.charAt(0).toUpperCase() + w.slice(1) + "</button>"; }).join("") +
       '</div><h3>Who should free it?</h3><p class="muted small">He gets a notification saying which robot is stuck. It clears when he taps I fixed it, or when you clear it.</p>' +
-      [g, other(g)].map(function (u, i) { return '<button class="btn ' + (i ? "ghost" : "primary") + '" data-act="stuck" data-u="' + u + '">Tell ' + NAMES[u] + (i ? "" : ", it was his turn") + "</button>"; }).join("");
+      [g, other(g)].map(function (u, i) { return '<button class="btn ' + (i ? "ghost" : "primary") + '" data-act="stuck" data-u="' + u + '">Tell ' + NAMES[u] + (i ? "" : ", it was his turn") + "</button>"; }).join("") +
+      '<button class="btn ghost" data-act="stuck" data-u="any">Tell both, whoever is available</button><p class="small muted" style="margin-top:-6px">Both get the notification. It clears for both when one of them taps I fixed it.</p>';
   }
   if (kind === "gvacation") {
     var gt = new Date(); gt.setDate(gt.getDate() + 7);
@@ -1369,7 +1371,7 @@ document.addEventListener("click", function (e) {
   if (a === "confirm") return confirmNotif();
   if (a === "resetuser") return act({ action: "resetuser", u: b.dataset.u }, NAMES[b.dataset.u] + "'s record was reset.");
   if (a === "which") { stuckWhich = b.dataset.w; openSheet("stuck"); return; }
-  if (a === "stuck") return act({ action: "stuck", u: b.dataset.u, which: stuckWhich }, NAMES[b.dataset.u] + " will get a notification.");
+  if (a === "stuck") return act({ action: "stuck", u: b.dataset.u, which: stuckWhich }, b.dataset.u === "any" ? "Brandon and Shawn will both get a notification." : NAMES[b.dataset.u] + " will get a notification.");
   if (a === "stuckclear") return act({ action: "stuckclear", u: who }, who === "garrett" ? "Cleared." : "Thanks! Garrett can see it is fixed.");
   if (a === "approve") return act({ action: "approve", u: b.dataset.u }, NAMES[b.dataset.u] + " can now set a PIN and view the panel.");
   if (a === "setpin") { var np = document.getElementById("npin").value.trim(); if (!/^\d{4,8}$/.test(np)) return toast("Use 4 to 8 digits."); closeSheet();
